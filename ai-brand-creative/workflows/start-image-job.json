@@ -1,0 +1,173 @@
+{
+  "name": "Start Image Job — Brand Creative",
+  "nodes": [
+    {
+      "id": "0343f91d-1e8a-49b1-8189-1b076d31cad4",
+      "name": "When Agent Calls",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "brand"
+            },
+            {
+              "name": "prompts",
+              "type": "array"
+            },
+            {
+              "name": "size"
+            },
+            {
+              "name": "mode"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "caption"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "71d96481-dffa-44b2-b743-da197eaa6c79",
+      "name": "Start Image Worker",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "rEfoobu5bS69rOOA",
+          "cachedResultName": "Generate Images — Brand Creative"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "brand": "={{ $json.brand }}",
+            "prompts": "={{ $json.prompts }}",
+            "size": "={{ $json.size }}",
+            "mode": "={{ $json.mode }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "caption": "={{ $json.caption }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "brand",
+              "displayName": "brand",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "prompts",
+              "displayName": "prompts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array"
+            },
+            {
+              "id": "size",
+              "displayName": "size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "caption",
+              "displayName": "caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "fcbaa5eb-b4f8-4505-ae6e-c946003f8329",
+      "name": "Reply to Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Tells the agent the images are being made in the background; the worker delivers them to the chat itself.\nconst inp = $('When Agent Calls').first().json;\nlet prompts = inp.prompts;\nif (typeof prompts === 'string') { try { prompts = JSON.parse(prompts); } catch (e) { prompts = [prompts]; } }\nconst count = Math.min(Array.isArray(prompts) ? prompts.filter(Boolean).length : 1, 10);\nreturn [{\n  json: {\n    status: 'started',\n    images: count,\n    note: 'The ' + count + ' image(s) are being made now and will be sent straight to the buyer chat, usually within 1 to 3 minutes. Do not call generate_images again for these images. If any image fails, the buyer automatically gets a message saying how many failed.',\n  },\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "When Agent Calls": {
+      "main": [
+        [
+          {
+            "node": "Start Image Worker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Image Worker": {
+      "main": [
+        [
+          {
+            "node": "Reply to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}

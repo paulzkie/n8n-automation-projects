@@ -1,0 +1,602 @@
+{
+  "id": "bhDemoContrAdm01",
+  "name": "BuildHawk Demo: Contract Admin bot",
+  "nodes": [
+    {
+      "id": "1a784766-9585-482d-adf4-38a2058492ec",
+      "position": [
+        0,
+        0
+      ],
+      "name": "New request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "651a6ed3-9354-4d02-b954-bb77b6057ed3",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bh/ca/request",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "d0f82143-6965-41b7-bc9c-b85f5b8173d8",
+      "position": [
+        240,
+        0
+      ],
+      "name": "Read request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst b = $in.body || {};\nconst client_id = parseInt(b.client_id, 10);\nif (!client_id) throw new Error('client_id is required');\nreturn [{ json: {\n  client_id, text: String(b.text || '').slice(0, 2000), requested_by: String(b.requested_by || 'office').slice(0, 80),\n  via: b.via === 'console' ? 'console' : 'api', request_ref: newRef('REQ'),\n} }];\n    \n})());"
+      }
+    },
+    {
+      "id": "e1b31e84-9ff9-41ad-8038-a73f6cd21e71",
+      "position": [
+        480,
+        0
+      ],
+      "name": "This client's jobs",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlCA0000001",
+          "name": "BuildHawk demo DB: Contract Admin bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT j.job_no, j.name,\n  (SELECT GROUP_CONCAT(CONCAT(b.cost_code, ' ', b.description) ORDER BY b.cost_code SEPARATOR '; ') FROM budget_lines b WHERE b.job_id = j.id AND b.client_id = j.client_id) AS cost_codes\nFROM jobs j WHERE j.client_id = $1 AND j.status = 'active'",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "e6decb28-6ad8-4f35-8d5d-9e0fb676558b",
+      "position": [
+        720,
+        0
+      ],
+      "name": "Contract Admin SOPs",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlCA0000001",
+          "name": "BuildHawk demo DB: Contract Admin bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT code, title, body FROM sops WHERE client_id = $1 AND bot = 'contract_admin' ORDER BY code",
+        "options": {
+          "queryReplacement": "={{ [ $('Read request').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "d41a2dae-2c89-4cf7-990f-5b7300fb6e9b",
+      "position": [
+        960,
+        0
+      ],
+      "name": "Brief the AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst req = $('Read request').first().json;\nconst jobs = rows(\"This client's jobs\").map((j) => `${j.job_no}: ${j.name} (cost codes: ${j.cost_codes || 'none'})`).join('\\n');\nconst sops = rows('Contract Admin SOPs').map((s) => `${s.code} ${s.title}: ${s.body}`).join('\\n');\nconst system = `You are the Contract Admin bot for an Australian residential builder. You prepare purchase orders (po), variations and progress claims as DRAFTS for a person to check. You never approve, issue or send anything.\nFollow these SOPs:\n${sops}\n\nThe only jobs you may work on are:\n${jobs}\n\nRead the request and reply with JSON only, no prose:\n{\"type\":\"po|variation|claim|unclear\",\"job_no\":\"\",\"supplier\":\"\",\"cost_code\":\"\",\"description\":\"\",\"amount\":0,\"stage\":\"\",\"question\":\"\"}\nRules: amounts are AUD ex GST as numbers. \"description\" is a short item description of at most 8 words (e.g. \"Extra framing timber\"); don't repeat the job, supplier, cost code or amount in it. Never invent a job, cost code or amount. If the request names a job that is not in the list, set type \"unclear\" and job_no to what was asked. If anything required is missing, set type \"unclear\" and put what you need in \"question\".\nYour only job here is to read the request. After you reply, the system automatically sends every PO to the Finance bot for the budget check and adds any OVER BUDGET flag, so never ask about budget, Finance confirmation or overruns.`;\nreturn [{ json: { llm: { model: MODEL, max_tokens: 500, system, messages: [{ role: 'user', content: req.text }] } } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "ded96a51-0e0d-4bb6-a20b-3432093aaaf5",
+      "position": [
+        1200,
+        0
+      ],
+      "name": "AI: read request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": {
+          "id": "LkEtBbaBiOvvL5mO",
+          "name": "OpenAI"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.llm.model, reasoning_effort: 'low', max_completion_tokens: 4000 + $json.llm.max_tokens, messages: [{ role: 'system', content: $json.llm.system }].concat($json.llm.messages) }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "5e482966-64b9-4ebb-b808-14fe504db088",
+      "position": [
+        1440,
+        0
+      ],
+      "name": "Read the AI's draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst d = asJson(claudeText($in)) || { type: 'unclear', question: 'The request could not be read. Please rephrase it.' };\nd.type = ['po', 'variation', 'claim'].includes(d.type) ? d.type : 'unclear';\nd.amount = Number(d.amount) || 0;\nd.job_no = String(d.job_no || '').trim();\nreturn [{ json: { draft: d, client_id: $('Read request').first().json.client_id } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "023b63c2-4ac0-45db-9c1d-83271fff85a3",
+      "position": [
+        1680,
+        0
+      ],
+      "name": "Find job for this client",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlCA0000001",
+          "name": "BuildHawk demo DB: Contract Admin bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, job_no, name, site_manager_email FROM jobs WHERE client_id = $1 AND job_no = $2",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id, $json.draft.job_no ] }}"
+        }
+      }
+    },
+    {
+      "id": "425f25f5-f719-406e-874e-04b8b1a6ea6d",
+      "position": [
+        1680,
+        220
+      ],
+      "name": "Check request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst req = $('Read request').first().json;\nconst { draft } = $(\"Read the AI's draft\").first().json;\nconst job = rows('Find job for this client')[0];\nlet problem = '';\nif (draft.job_no && !job) problem = `Job ${draft.job_no} is not one of this client's jobs. Refused: the bot only works on this client's own records.`;\nelse if (draft.type === 'unclear') problem = draft.question || 'The request is missing details.';\nelse if (!job) problem = 'No job was named.';\nelse if (draft.amount <= 0) problem = 'No amount was given.';\nelse if (draft.type === 'po' && (!draft.supplier || !draft.cost_code)) problem = 'A PO needs a supplier and a cost code.';\nreturn [{ json: { ok: !problem, problem, req, draft, job: job || null } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "51ee8506-dc5a-4fba-8cb1-9de8b3f0d1d9",
+      "position": [
+        1920,
+        220
+      ],
+      "name": "Ready to draft?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "699469ec-a22a-4b14-af01-85a4aa52e8b8",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "85a3d6db-c58a-4219-be91-6aabcf3c4944",
+      "position": [
+        2160,
+        220
+      ],
+      "name": "Hand to Finance bot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5690/webhook/bh/finance/check",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ client_id: $json.req.client_id, job_id: $json.job.id, type: $json.draft.type, cost_code: $json.draft.cost_code, amount: $json.draft.amount, request_ref: $json.req.request_ref, summary: $json.req.text.slice(0, 200) }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "ecfb5fce-ffbb-4424-9467-abe2a6982600",
+      "position": [
+        2400,
+        220
+      ],
+      "name": "Prepare proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { req, draft, job } = $('Check request').first().json;\nconst fin = $in;\nconst approvalRef = newRef('APR'), taskRef = newRef('TSK');\nconst action = { po: 'create_po', variation: 'create_variation', claim: 'create_claim' }[draft.type];\nconst label = { po: 'PO', variation: 'variation', claim: 'progress claim' }[draft.type];\nconst flags = [];\nif (fin.no_budget_line) flags.push('NO BUDGET LINE');\nelse if (fin.over && draft.type === 'po') flags.push('OVER BUDGET by ' + money(fin.overrun));\nif (fin.over && draft.type === 'claim') flags.push('CLAIMS EXCEED CONTRACT');\nconst payload = draft.type === 'po'\n  ? { supplier: draft.supplier, cost_code: draft.cost_code, description: draft.description, amount: draft.amount, finance: fin }\n  : draft.type === 'variation'\n    ? { description: draft.description, amount: draft.amount, finance: fin }\n    : { stage: draft.stage || draft.description, amount: draft.amount, finance: fin };\nconst summary = `Draft ${label} for ${job.job_no}: ${draft.type === 'po' ? draft.supplier + ', code ' + draft.cost_code + ', ' : ''}${draft.description || draft.stage}, ${money(draft.amount)} ex GST`.slice(0, 250);\nconst emailBody = `Hi,\\n\\nI've prepared a draft ${label} for ${job.job_no} (${job.name}) and it is waiting for approval (${approvalRef}).\\n\\n${summary}\\n\\nFinance check: ${fin.note || fin.message}\\n${flags.length ? '\\nFLAGS: ' + flags.join(', ') + '\\n' : ''}\\nNothing has been created in Wunderbuild yet. Once approved it will be created as a DRAFT for you to check and issue.\\n\\nContract Admin bot`;\nconst out = [\n  { sql: `INSERT INTO approvals (ref, client_id, job_id, task_ref, proposed_by, action_type, payload, summary, flags) VALUES ($1, $2, $3, $4, 'contract_admin', $5, $6, $7, $8)`,\n    params: [approvalRef, req.client_id, job.id, taskRef, action, JSON.stringify(payload), summary, flags.join(', ')] },\n  { sql: `INSERT INTO tasks (ref, client_id, job_id, from_bot, to_bot, type, summary, payload, status) VALUES ($1, $2, $3, 'contract_admin', 'human', 'approval', $4, $5, 'waiting_approval')`,\n    params: [taskRef, req.client_id, job.id, ('Approve ' + summary).slice(0, 250), JSON.stringify({ approval_ref: approvalRef, request_ref: req.request_ref, requested_by: req.requested_by })] },\n  { sql: `INSERT INTO email_drafts (client_id, from_bot, to_addr, subject, body) VALUES ($1, 'contract_admin', $2, $3, $4)`,\n    params: [req.client_id, job.site_manager_email, `For approval: draft ${label} ${job.job_no}${flags.length ? ' [' + flags.join(', ') + ']' : ''}`, emailBody] },\n  { sql: `INSERT INTO audit_log (client_id, actor_bot, event, target, detail, approval_ref) VALUES ($1, 'contract_admin', 'proposal_created', $2, $3, $4)`,\n    params: [req.client_id, 'wunderbuild:' + action.replace('create_', ''), summary + (flags.length ? ' [' + flags.join(', ') + ']' : ''), approvalRef] },\n];\nconst reply = { status: 'waiting_approval', approval_ref: approvalRef, summary, flags, finance: fin.note || fin.message };\nreturn out.map((o, i) => ({ json: { ...o, ...(i === 0 ? { reply } : {}) } }));\n    \n})());"
+      }
+    },
+    {
+      "id": "2adfa284-cf57-4e2e-9c17-1101b042915f",
+      "position": [
+        2640,
+        220
+      ],
+      "name": "Save proposal",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlCA0000001",
+          "name": "BuildHawk demo DB: Contract Admin bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "2bee3a7a-56c8-4bff-afd2-7bccd419e028",
+      "position": [
+        2880,
+        220
+      ],
+      "name": "Reply: drafted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { req } = $('Check request').first().json;\nconst r = $('Prepare proposal').first().json.reply;\nif (req.via !== 'console') return [{ json: { response_body: JSON.stringify(r), content_type: 'application/json' } }];\nconst back = '/webhook/bh/console?client=' + req.client_id;\nreturn [{ json: { content_type: 'text/html', response_body: page('Drafted', `<main class=\"msg\"><h1>Contract Admin drafted it</h1><p><b>${esc(r.summary)}</b></p>${r.flags.length ? '<p class=\"flag\">' + esc(r.flags.join(', ')) + '</p>' : ''}<p>Finance: ${esc(r.finance)}</p><p>Waiting for approval as ${esc(r.approval_ref)}. <a href=\"${back}\">Back to the console</a></p></main>`) } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "a6c76a6b-32a6-4d99-a7d0-6661c928e606",
+      "position": [
+        3120,
+        220
+      ],
+      "name": "Send reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "7ebb9415-265c-42c0-ad0c-93f94fa2479b",
+      "position": [
+        2160,
+        440
+      ],
+      "name": "Prepare refusal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { req, draft, problem } = $('Check request').first().json;\nconst out = [\n  { sql: `INSERT INTO audit_log (client_id, actor_bot, event, target, detail) VALUES ($1, 'contract_admin', 'request_refused', 'request', $2)`,\n    params: [req.client_id, (problem + ' | request: ' + req.text).slice(0, 1000)] },\n  { sql: `INSERT INTO tasks (ref, client_id, from_bot, to_bot, type, summary, payload, status) VALUES ($1, $2, 'contract_admin', 'human', 'clarification', $3, $4, 'open')`,\n    params: [newRef('TSK'), req.client_id, ('Needs info: ' + problem).slice(0, 250), JSON.stringify({ request_ref: req.request_ref, text: req.text, draft })] },\n];\nreturn out;\n    \n})());"
+      }
+    },
+    {
+      "id": "9a44e7d8-7022-4d21-8286-bb28743ecc5d",
+      "position": [
+        2400,
+        440
+      ],
+      "name": "Log refusal",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlCA0000001",
+          "name": "BuildHawk demo DB: Contract Admin bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "14715093-05c4-4cd1-9c01-817b99cbe03a",
+      "position": [
+        2640,
+        440
+      ],
+      "name": "Reply: refused",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { req, problem } = $('Check request').first().json;\nif (req.via !== 'console') return [{ json: { response_body: JSON.stringify({ status: 'refused', reason: problem }), content_type: 'application/json' } }];\nconst back = '/webhook/bh/console?client=' + req.client_id;\nreturn [{ json: { content_type: 'text/html', response_body: page('Not drafted', `<main class=\"msg\"><h1>Contract Admin did not draft this</h1><p class=\"flag\">${esc(problem)}</p><p>Logged in the change log and raised as a task. <a href=\"${back}\">Back to the console</a></p></main>`) } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "7951baca-1bc9-409f-80d6-9ce3bf517ac5",
+      "position": [
+        2880,
+        440
+      ],
+      "name": "Send refusal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "3a1a5b2b-1712-46e1-b933-03fa05024732",
+      "position": [
+        -480,
+        0
+      ],
+      "name": "About this bot",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Contract Admin bot\nReads a request, follows the SOPs, asks the **Finance bot** for a budget check, then files a **proposal** for a person to approve and drafts an email.\n\n**Access:** DB login `bh_contract_admin`. It can read Wunderbuild but **cannot write to it**, cannot read Xero, and cannot update approvals. Only jobs for the requesting client are visible to it.",
+        "width": 420,
+        "height": 300
+      }
+    }
+  ],
+  "connections": {
+    "New request": {
+      "main": [
+        [
+          {
+            "node": "Read request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read request": {
+      "main": [
+        [
+          {
+            "node": "This client's jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "This client's jobs": {
+      "main": [
+        [
+          {
+            "node": "Contract Admin SOPs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contract Admin SOPs": {
+      "main": [
+        [
+          {
+            "node": "Brief the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief the AI": {
+      "main": [
+        [
+          {
+            "node": "AI: read request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: read request": {
+      "main": [
+        [
+          {
+            "node": "Read the AI's draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the AI's draft": {
+      "main": [
+        [
+          {
+            "node": "Find job for this client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find job for this client": {
+      "main": [
+        [
+          {
+            "node": "Check request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check request": {
+      "main": [
+        [
+          {
+            "node": "Ready to draft?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready to draft?": {
+      "main": [
+        [
+          {
+            "node": "Hand to Finance bot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand to Finance bot": {
+      "main": [
+        [
+          {
+            "node": "Prepare proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare proposal": {
+      "main": [
+        [
+          {
+            "node": "Save proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save proposal": {
+      "main": [
+        [
+          {
+            "node": "Reply: drafted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply: drafted": {
+      "main": [
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare refusal": {
+      "main": [
+        [
+          {
+            "node": "Log refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log refusal": {
+      "main": [
+        [
+          {
+            "node": "Reply: refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply: refused": {
+      "main": [
+        [
+          {
+            "node": "Send refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "f82d3d91-c7cb-44a3-9958-aede3725fe43",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Australia/Sydney",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}

@@ -1,0 +1,5 @@
+# Generated locally; hold passwords and keys
+.env.demo
+n8n/credentials.json
+n8n/xero-credential.keep.json
+.n8n-demo/

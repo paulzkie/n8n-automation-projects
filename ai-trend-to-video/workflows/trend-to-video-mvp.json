@@ -1,0 +1,2938 @@
+{
+  "name": "Trend-to-Video MVP (Telegram → Seedance 2.5)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {
+          "userIds": "YOUR_TELEGRAM_CHAT_ID,SECOND_TELEGRAM_USER_ID"
+        }
+      },
+      "id": "bf8c5b14-752b-4094-b334-d12d95c0796c",
+      "name": "Telegram Message",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -672,
+        992
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Parse Request\").first().json.hashtag }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": "",
+              "id": "1df7f37b-8ac5-4769-98b8-de99118908c4"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "12a01c78-239d-48cb-bc42-4b742733caf3",
+      "name": "Has Keyword?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "=Job <code>{{ $(\"Parse Request\").first().json.jobId }}</code>\nScraping trending Instagram Reels for #{{ $(\"Parse Request\").first().json.hashtag }}…",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "396560d6-8920-4e6b-a14d-3e7d0cf6011d",
+      "name": "Send Scraping Status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        272
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"hashtags\": [{{ JSON.stringify($(\"Parse Request\").first().json.hashtag) }}],\n  \"resultsType\": \"reels\",\n  \"resultsLimit\": 30\n}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "9d030cbd-dc4f-4eda-8da5-7cd2cb8b9f93",
+      "name": "Apify - Scrape Instagram Reels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        272
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "",
+          "name": "Apify"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "post-url",
+              "name": "postUrl",
+              "value": "={{ $json.url ?? ($json.shortCode ? \"https://www.instagram.com/reel/\" + $json.shortCode + \"/\" : \"\") }}",
+              "type": "string"
+            },
+            {
+              "id": "video-url",
+              "name": "videoUrl",
+              "value": "={{ $json.videoUrl ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "thumb-url",
+              "name": "thumbnailUrl",
+              "value": "={{ $json.displayUrl ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "views",
+              "name": "views",
+              "value": "={{ Number($json.videoPlayCount ?? $json.videoViewCount ?? 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "likes",
+              "name": "likes",
+              "value": "={{ Number($json.likesCount ?? 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "caption",
+              "name": "caption",
+              "value": "={{ String($json.caption ?? \"\").slice(0, 1500) }}",
+              "type": "string"
+            },
+            {
+              "id": "owner",
+              "name": "owner",
+              "value": "={{ $json.ownerUsername ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "duration",
+              "name": "durationS",
+              "value": "={{ Number($json.videoDuration ?? 0) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "09f77978-22cf-4744-9e82-1f9ff681b022",
+      "name": "Normalize Reel Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1184,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.videoUrl }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": "",
+              "id": "7196eff8-f3dc-426c-916f-f4271e6eed9c"
+            },
+            {
+              "leftValue": "={{ $json.thumbnailUrl }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": "",
+              "id": "b9c8b0b0-4345-4866-a307-9b9a1ec5d0af"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ebddf502-4347-456e-a366-92f2bffc53f8",
+      "name": "Keep Videos Only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1408,
+        272
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "views",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "89216332-61ee-4730-9ce3-18f1820cc8c9",
+      "name": "Sort by Views",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        272
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "06588b06-0d25-4bcf-a4c0-14ae8bef0012",
+      "name": "Pick Top Reel",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1856,
+        272
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.videoUrl }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": "",
+              "id": "0bc43cc5-5ff3-4273-a981-d91ba27ebe12"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "92254c44-4707-4aeb-b69e-89af47d40c48",
+      "name": "Found a Reel?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2128,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $(\"Set Source\").first().json.thumbnailUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "aab1837f-db6c-4061-a09d-76fa201b3cf9",
+      "name": "Download Reel Thumbnail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2800,
+        608
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-5"
+        },
+        "text": "=You analyse short-form videos for a content team. You receive the cover frame of one video ({{ $(\"Set Source\").first().json.label }}) plus its metadata. There is no transcript and only one frame, so lower confidence and say so in why_it_works.\n\nTasks:\n1. Explain why this video performs or could perform: hook, structure, pacing, visual style, audio use, text overlays.\n2. Write a replication brief that a text-to-video model can execute WITHOUT copying the original: describe format, scenes, camera, motion, lighting and mood in generic terms. Never name real people, brands, products or song titles in the brief; describe the style instead.\n3. Set risk_flags for copyrighted music, real identifiable faces, brand logos, minors.\n\nMetadata:\n- Source: {{ $(\"Set Source\").first().json.label }}\n- Views: {{ $(\"Set Source\").first().json.views || \"n/a\" }}\n- Likes: {{ $(\"Set Source\").first().json.likes || \"n/a\" }}\n- Original duration (s): {{ $(\"Set Source\").first().json.durationS }}\n- Caption: {{ $(\"Set Source\").first().json.caption }}\n\nReturn only JSON with this shape, no prose and no markdown fences:\n{\"why_it_works\": [\"...\"], \"replication_brief\": {\"concept\": \"...\", \"scenes\": [{\"duration_s\": 3, \"description\": \"...\", \"camera\": \"...\"}], \"style\": \"...\", \"duration_s\": 8, \"aspect_ratio\": \"9:16\", \"avoid\": [\"baked-in text\", \"brand logos\", \"recognisable people\"]}, \"risk_flags\": {\"copyrighted_music\": false, \"real_faces\": false, \"brand_logos\": false, \"minors\": false}, \"confidence\": 0.5, \"degraded\": true}",
+        "inputType": "base64",
+        "options": {
+          "detail": "auto",
+          "maxTokens": 4000
+        }
+      },
+      "id": "da8a3565-9d2b-4600-badd-997be214d7ca",
+      "name": "Analyze Reel (OpenAI Vision)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        3088,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-fable-5-1"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analysis JSON:\n{{ typeof $json.content === \"string\" ? $json.content : JSON.stringify($json) }}\n\nRequested duration: 8 seconds. Aspect ratio: 9:16. Style profile: none. Avoid list: brand names, product names, real people, song titles, on-screen text.\n\nReturn only JSON with this shape:\n{\"prompt\": \"...\", \"shots\": [{\"start_s\": 0, \"end_s\": 2, \"description\": \"...\", \"camera\": \"...\", \"lighting\": \"...\"}], \"style\": \"...\", \"audio_direction\": \"...\", \"duration_s\": 8, \"aspect_ratio\": \"9:16\", \"variants\": [\"...\", \"...\"], \"self_check\": {\"no_text\": true, \"no_real_people\": true, \"no_brands\": true}}"
+            }
+          ]
+        },
+        "options": {
+          "includeMergedResponse": true,
+          "system": "You write generation prompts for ByteDance Seedance 2.5, run through the Higgsfield API. Inputs: an analysis JSON with a replication brief and risk flags, the requested duration and aspect ratio, an optional visual style profile, and a list of terms to avoid.\n\nWrite one prompt a video model can execute without ever seeing the original:\n- Open with the format and framing (vertical 9:16, N seconds). Then describe the shots in order, each with a time range, subject, action, camera movement, lens feel and lighting. The time ranges must add up to N seconds.\n- Be concrete and visual: materials, colours, motion, pacing, mood. Describe the style; never point at a source.\n- One line of audio direction (music feel, sound design; no dialogue unless asked).\n- Never name real people, brands, products, songs or platforms. Never ask for on-screen text, captions, subtitles, logos or watermarks. Nothing from the avoid list.\n- English only, 80 to 1200 characters, no hashtags, emojis or URLs.\n- Give two alternative prompts in \"variants\" that keep the same shot structure but change the setting or the hook.\n\nReturn only JSON matching the PromptResult schema. No markdown fences.",
+          "maxTokens": 8000
+        }
+      },
+      "id": "d5836e63-9049-423a-a9fe-7b710c2fe3ab",
+      "name": "Write Seedance Prompt (Claude)",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        3312,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Takes the checked prompt (from Check Prompt or Recheck Prompt), adds the fixed negative block and builds the approval preview.\nconst chk = $input.first().json;\nconst basePrompt = String(chk.base_prompt || '').trim();\nconst negativeBlock = 'No on-screen text, captions, subtitles, logos or watermarks. No recognisable real people.';\nconst finalPrompt = basePrompt + '\\n\\n' + negativeBlock;\n\nconst src = $('Set Source').first().json;\nconst isSeed = src.sourceType === 'seed';\nconst req = $('Parse Request').first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst violations = Array.isArray(chk.violations) ? chk.violations : [];\nconst needsReview = !chk.valid;\n// Videos sent as a file (document) have no duration in Telegram's data.\nconst seedLength = Number(src.durationS || 0) ? Number(src.durationS) + ' s' : 'length unknown';\n// Gemini watched the whole video, or the job fell back to the cover image + OpenAI (doc E205: say so in the preview).\nconst usedVideo = (() => { try { return $('Use Gemini Analysis').isExecuted; } catch (e) { return false; } })();\nconst analysisLine = usedVideo\n  ? '<b>Analysis:</b> full video (Gemini)'\n  : '<b>Analysis:</b> cover image only (fallback, lower confidence)';\n\nconst previewLines = [\n  '<b>Preview for job</b> <code>' + esc(req.jobId) + '</code>',\n  '',\n  isSeed\n    ? '<b>Source:</b> your seed video (' + seedLength + ')'\n    : '<b>Source reel:</b> ' + esc(src.sourceUrl),\n  ...(isSeed ? [] : ['<b>Views:</b> ' + Number(src.views || 0).toLocaleString('en-US')]),\n  analysisLine,\n  '',\n  '<b>Prompt (Seedance 2.5, 8 s, 9:16, 720p, ' + basePrompt.length + ' characters):</b>',\n  esc(finalPrompt).slice(0, 3000),\n];\nif (chk.was_fixed && !needsReview) {\n  previewLines.push('', '✏️ Auto-fixed. The first prompt broke these rules: ' + esc((chk.original_violations || []).join('; ')));\n}\nif (needsReview) {\n  previewLines.push('', '⚠️ Prompt needs review (E401): ' + esc(violations.join('; ')) + (chk.fix_failed ? ' (the automatic fix failed)' : ''));\n}\n\nreturn [{\n  json: {\n    job_id: req.jobId,\n    chat_id: req.chatId,\n    user_id: req.userId,\n    keyword: req.keyword,\n    source_type: src.sourceType,\n    source_url: src.sourceUrl,\n    source_views: src.views,\n    analysis_mode: usedVideo ? 'video' : 'image',\n    final_prompt: finalPrompt,\n    prompt_result: chk.prompt_result,\n    needs_review: needsReview,\n    violations,\n    was_fixed: Boolean(chk.was_fixed),\n    duration: 8,\n    aspect_ratio: '9:16',\n    resolution: '720p',\n    preview_html: previewLines.join('\\n'),\n    prompt_html: esc(finalPrompt).slice(0, 3800)\n  }\n}];"
+      },
+      "id": "2d5c9553-3bff-439f-ace2-11d09bfa9b2a",
+      "name": "Parse & Finalize Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3664,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $json.chat_id }}",
+        "message": "={{ $json.preview_html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/([_*`\\[])/g, '\\\\$1') }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Generate",
+            "disapproveLabel": "Cancel"
+          }
+        },
+        "chatApproval": true,
+        "approverIds": "={{ $json.user_id }}",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 30,
+              "resumeUnit": "minutes"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "33727202-2c70-4f7c-8cd9-3d2aafac5c8f",
+      "name": "Ask Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3936,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.data?.approved === true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": "",
+              "id": "cab3ebfb-1d6a-4506-b7a4-69aee5d226bf"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3310ba56-a0fb-4d90-be93-c8ac1e4970d5",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4160,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.higgsfield.ai/bytedance/seedance-2.5/text-to-video",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": {{ JSON.stringify($(\"Parse & Finalize Prompt\").first().json.final_prompt) }},\n  \"duration\": 8,\n  \"resolution\": \"720p\",\n  \"aspect_ratio\": \"9:16\",\n  \"generate_audio\": true,\n  \"output_format\": \"mp4\",\n  \"bitrate_mode\": \"high\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b5bd4ae3-d212-4925-8a9a-45b10db65e8c",
+      "name": "Higgsfield - Submit Seedance 2.5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4384,
+        416
+      ],
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "",
+          "name": "Higgsfield"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse & Finalize Prompt\").first().json.chat_id }}",
+        "text": "=Generating — Seedance 2.5, 8 s, 9:16, 720p.\nRequest <code>{{ $json.request_id }}</code>. This usually takes a few minutes.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "3cd6d4a2-6958-4016-82c4-d0cb3a281c59",
+      "name": "Send Generating Status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4608,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "id": "2069cc91-903f-4965-920a-40afe844c5a0",
+      "name": "Wait 20s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4832,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $(\"Higgsfield - Submit Seedance 2.5\").first().json.status_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "2eca9b28-d502-4501-9caf-db29855ce99e",
+      "name": "Higgsfield - Check Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5056,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "",
+          "name": "Higgsfield"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "completed"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "completed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "failed"
+                  },
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "nsfw"
+                  },
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "canceled"
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "failed"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "still running"
+        }
+      },
+      "id": "adc8a41b-8eca-4be1-b809-b6c24f803a48",
+      "name": "Route by Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        5280,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.video?.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "40132e85-74cc-485b-87bc-b5848477c173",
+      "name": "Download Generated Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5568,
+        464
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "sendVideo",
+        "chatId": "={{ $(\"Parse & Finalize Prompt\").first().json.chat_id }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "=Done — job {{ $(\"Parse & Finalize Prompt\").first().json.job_id }}\nSeedance 2.5 · 8 s · 9:16 · 720p\nInspired by: {{ $(\"Parse & Finalize Prompt\").first().json.source_url }}",
+          "fileName": "={{ $(\"Parse & Finalize Prompt\").first().json.job_id }}.mp4",
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "53623a43-b0e3-4d3d-b99d-2cd365300fd6",
+      "name": "Send Video to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5792,
+        464
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse & Finalize Prompt\").first().json.chat_id }}",
+        "text": "=<b>Prompt used</b>\n{{ $(\"Parse & Finalize Prompt\").first().json.prompt_html }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "9113f890-7847-4741-9e0a-da20ae0d93a0",
+      "name": "Send Prompt Used",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        6016,
+        464
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $runIndex }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              },
+              "rightValue": 38
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0a6876c9-67e2-41a7-a079-b0913ce4e2fe",
+      "name": "Under Time Limit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5664,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse & Finalize Prompt\").first().json.chat_id }}",
+        "text": "=Job <code>{{ $(\"Parse & Finalize Prompt\").first().json.job_id }}</code> is still not finished after ~13 min (Higgsfield status: {{ $json.status }}). Request <code>{{ $(\"Higgsfield - Submit Seedance 2.5\").first().json.request_id }}</code> — check it in Higgsfield.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "0e8d0054-425d-4554-9500-09fa2d45c5ff",
+      "name": "Send Timed Out",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        6032,
+        704
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse & Finalize Prompt\").first().json.chat_id }}",
+        "text": "=Job <code>{{ $(\"Parse & Finalize Prompt\").first().json.job_id }}</code> cancelled (declined or no answer within 30 min). Nothing was generated.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "88b9fdc5-fd91-4298-a806-e8a23c84e2b2",
+      "name": "Send Cancelled",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4384,
+        608
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "=Job <code>{{ $(\"Parse Request\").first().json.jobId }}</code>\nCouldn't find any video Reels for #{{ $(\"Parse Request\").first().json.hashtag }} (E204). Nothing was generated.\n\nPick another niche, upload a seed video, or cancel?",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🔥 Pick another niche",
+                    "additionalFields": {
+                      "callback_data": "m:scrape"
+                    }
+                  },
+                  {
+                    "text": "🎬 Upload seed video",
+                    "additionalFields": {
+                      "callback_data": "m:seed"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✖ Cancel",
+                    "additionalFields": {
+                      "callback_data": "m:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "cefed03d-a5f3-4ef8-84dd-e9acc3e865de",
+      "name": "Send No Reels Found",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2352,
+        1232
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "That niche didn't work. Use letters or numbers, or send /start and pick one from the menu.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "bf769d4c-1fbc-40c3-aac6-85c2ba087f4e",
+      "name": "Send Usage Help",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1296,
+        784
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Trend-to-Video MVP — setup\n1. Create credentials: **Telegram Bot**, **OpenAI**, **Anthropic**, **Apify API Token** (header `Authorization: Bearer <apify token>`), **Higgsfield API** (header `Authorization: Key <id>:<secret>`).\n2. n8n must be reachable over public HTTPS (Telegram trigger + buttons).\n3. Restrict who can use the bot: set **User IDs** on the Telegram trigger.\n4. Usage in Telegram: send `/start`, then **Scrape and Create** (pick a niche) or **Refer from Seed Video** (reply with a video ≤ 20 MB, ≤ 60 s). `/trend <niche>` still works as a shortcut.\n\nMVP limits vs the design doc: Instagram only; analysis uses one frame (reel cover or Telegram thumbnail), no ffmpeg keyframes/transcript; seed path uses text-to-video (reference-to-video needs public storage); polling inside the execution instead of W6 webhook + W7 scheduler; no Postgres job store; no Drive mirror.",
+        "height": 360,
+        "width": 620,
+        "color": 7
+      },
+      "id": "527852f4-e31f-4ed4-9a59-53f09d251f0d",
+      "name": "Sticky Note 572655ce",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const u = $input.first().json;\nconst cq = u.callback_query;\nconst msg = cq ? (cq.message || {}) : (u.message || {});\nconst text = cq ? '' : String(msg.text || '').trim();\nconst data = cq ? String(cq.data || '') : '';\nconst replyTo = !cq && msg.reply_to_message ? String(msg.reply_to_message.text || '') : '';\nconst ours = Boolean(cq) && /^(m|n):/.test(data);\nconst doc = !cq && msg.document && /^video\\//i.test(msg.document.mime_type || '') ? msg.document : null;\nconst video = !cq ? (msg.video || doc) : null;\n\n// What the user sent instead of a video, for the seed prompt (\"That's a photo, not a video\").\nconst wrongType = msg.photo ? 'a photo'\n  : msg.sticker ? 'a sticker'\n  : msg.document ? 'a file (' + (msg.document.mime_type || 'unknown type') + ')'\n  : (msg.voice || msg.audio) ? 'audio'\n  : msg.video_note ? 'a round video message'\n  : text ? 'text'\n  : 'something else';\n\n// Routes: start | menu_scrape | menu_seed | custom_niche | run | seed_video | seed_wrong_type | ignore\n// Taps on other buttons (e.g. the Generate/Cancel approval) are ignored here.\nlet route = 'ignore';\nlet keyword = '';\nif (cq) {\n  if (data === 'm:scrape') route = 'menu_scrape';\n  else if (data === 'm:seed') route = 'menu_seed';\n  else if (data === 'n:custom') route = 'custom_niche';\n  else if (data.startsWith('n:')) { route = 'run'; keyword = data.slice(2); }\n} else if (video) {\n  route = 'seed_video';\n} else if (/send your seed video/i.test(replyTo)) {\n  route = 'seed_wrong_type';\n} else if (/type your niche/i.test(replyTo)) {\n  route = text ? 'run' : 'custom_niche';\n  keyword = text;\n} else if (/^\\/trend(@\\w+)?\\s+\\S/i.test(text)) {\n  route = 'run';\n  keyword = text.replace(/^\\/trend(@\\w+)?\\s*/i, '');\n} else {\n  route = 'start';\n}\n\nconst hashtag = keyword.replace(/[^\\p{L}\\p{N}_]/gu, '').toLowerCase();\nconst chat = cq ? (cq.message && cq.message.chat) : msg.chat;\nconst from = cq ? cq.from : msg.from;\nconst thumb = video ? (video.thumbnail || video.thumb || null) : null;\n\nreturn [{\n  json: {\n    kind: ours ? 'button' : (cq ? 'other_button' : 'message'),\n    route,\n    callbackId: cq ? String(cq.id) : '',\n    callbackData: data,\n    chatId: String(chat && chat.id != null ? chat.id : ''),\n    userId: String(from && from.id != null ? from.id : ''),\n    keyword,\n    hashtag,\n    wrongType: route === 'seed_wrong_type' ? wrongType : '',\n    seed: video ? {\n      fileId: video.file_id || '',\n      fileSize: Number(video.file_size || 0),\n      durationS: Number(video.duration || 0),\n      mimeType: video.mime_type || 'video/mp4',\n      thumbFileId: thumb && thumb.file_id ? thumb.file_id : '',\n      sentAsFile: Boolean(doc),\n      caption: String(msg.caption || '').slice(0, 1000)\n    } : null,\n    jobId: 'hf-' + $now.toFormat('yyyyMMdd-HHmm') + '-' + $execution.id\n  }\n}];"
+      },
+      "id": "f6612e38-a936-4dab-9789-6c33e6228ab3",
+      "name": "Parse Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.kind }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "button"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5f592fcd-4e8e-4c5b-be1f-d6c71c388d19",
+      "name": "Is Button Tap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -224,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $json.callbackId }}",
+        "additionalFields": {}
+      },
+      "id": "7988164f-99de-4075-80fb-872f9745b62e",
+      "name": "Answer Button Tap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        928
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "start"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "start"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "menu_scrape"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "scrape menu"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "menu_seed"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "seed video"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "custom_niche"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "custom niche"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "run"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "run"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "seed_video"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "seed received"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $(\"Parse Request\").first().json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "seed_wrong_type"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "seed not a video"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "59c640d6-bf48-4609-a822-b7fea3c1d122",
+      "name": "Route Request",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        224,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "<b>Trend-to-Video</b>\nWhat do you want to make?",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🔥 Scrape and Create",
+                    "additionalFields": {
+                      "callback_data": "m:scrape"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🎬 Refer from Seed Video",
+                    "additionalFields": {
+                      "callback_data": "m:seed"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "34cf0adf-720f-400e-aedd-8ee97fcf71aa",
+      "name": "Send Main Menu",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        704
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "Pick a niche. I'll find the most-viewed Instagram Reel for it:",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Skincare",
+                    "additionalFields": {
+                      "callback_data": "n:skincare"
+                    }
+                  },
+                  {
+                    "text": "Fitness",
+                    "additionalFields": {
+                      "callback_data": "n:fitness"
+                    }
+                  },
+                  {
+                    "text": "Food",
+                    "additionalFields": {
+                      "callback_data": "n:food"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Fashion",
+                    "additionalFields": {
+                      "callback_data": "n:fashion"
+                    }
+                  },
+                  {
+                    "text": "Tech",
+                    "additionalFields": {
+                      "callback_data": "n:tech"
+                    }
+                  },
+                  {
+                    "text": "✏️ Type my own",
+                    "additionalFields": {
+                      "callback_data": "n:custom"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "9849a0ca-9f15-41c3-821b-5d236f8f1108",
+      "name": "Send Niche Menu",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        896
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "Send your seed video as a reply to this message.\nmp4 or mov, up to 20 MB and 60 seconds. Send it as a video (not as a file) so Telegram includes a preview image.",
+        "replyMarkup": "forceReply",
+        "forceReply": {
+          "force_reply": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "bf97e2c6-4c24-43ec-af99-43831cf65c5e",
+      "name": "Ask Seed Video",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1088
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "Type your niche and send it as a reply (for example: home workout, coffee art).",
+        "replyMarkup": "forceReply",
+        "forceReply": {
+          "force_reply": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "659e764c-7f85-42c5-a6ec-6040279b4cfc",
+      "name": "Ask Custom Niche",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1280
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Parse Request\").first().json.seed.fileSize }}",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              },
+              "rightValue": 20971520
+            },
+            {
+              "leftValue": "={{ $(\"Parse Request\").first().json.seed.durationS }}",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              },
+              "rightValue": 60
+            },
+            {
+              "leftValue": "={{ $(\"Parse Request\").first().json.seed.thumbFileId }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cfbddac0-9bc2-4827-a13c-865cb31f78c0",
+      "name": "Seed Video OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1296,
+        1424
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "=Job <code>{{ $(\"Parse Request\").first().json.jobId }}</code>\nGot your seed video ({{ $(\"Parse Request\").first().json.seed.durationS ? $(\"Parse Request\").first().json.seed.durationS + ' s' : 'length unknown' }}). Analyzing it…",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "96b190c6-f790-4a8a-90c6-793776ae716d",
+      "name": "Send Seed Received",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2128,
+        1232
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "=That video can't be used as a seed.\n• Size: {{ (($(\"Parse Request\").first().json.seed.fileSize || 0) / 1048576).toFixed(1) }} MB (max 20 MB)\n• Length: {{ $(\"Parse Request\").first().json.seed.durationS || \"unknown\" }} s (max 60 s){{ $(\"Parse Request\").first().json.seed.thumbFileId ? \"\" : \"\\n• No preview image: send it as a video, not as a file\" }}\n\nSend another video to try again.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "4a3b77ec-972f-4fa9-aab6-cf71f7ad4830",
+      "name": "Send Seed Invalid",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2128,
+        1424
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "src-type",
+              "name": "sourceType",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? \"seed\" : \"trend\" }}",
+              "type": "string"
+            },
+            {
+              "id": "src-label",
+              "name": "label",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? \"the user's own seed video\" : \"the most-viewed Instagram Reel for #\" + $(\"Parse Request\").first().json.hashtag }}",
+              "type": "string"
+            },
+            {
+              "id": "src-url",
+              "name": "sourceUrl",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? \"your seed video\" : $json.postUrl }}",
+              "type": "string"
+            },
+            {
+              "id": "src-views",
+              "name": "views",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? 0 : Number($json.views || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "src-likes",
+              "name": "likes",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? 0 : Number($json.likes || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "src-duration",
+              "name": "durationS",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? $(\"Parse Request\").first().json.seed.durationS : Number($json.durationS || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "src-caption",
+              "name": "caption",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? $(\"Parse Request\").first().json.seed.caption : ($json.caption || \"\") }}",
+              "type": "string"
+            },
+            {
+              "id": "src-thumb",
+              "name": "thumbnailUrl",
+              "value": "={{ $(\"Parse Request\").first().json.route === \"seed_video\" ? \"\" : $json.thumbnailUrl }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2a7a982f-7904-4519-98f4-377d2fb49c04",
+      "name": "Set Source",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2352,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.sourceType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "seed"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a7f68308-fac0-456e-955c-169770f9aec9",
+      "name": "Is Seed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2576,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $(\"Parse Request\").first().json.seed.thumbFileId }}",
+        "additionalFields": {
+          "mimeType": "image/jpeg"
+        }
+      },
+      "id": "e810120e-116f-460e-a8a2-89c78c45f03e",
+      "name": "Get Seed Thumbnail",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2800,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the Telegram reply for any step that failed (design doc §5 error codes, Appendix A wording).\nconst failedNode = $prevNode.name;\nconst item = $input.first().json;\nconst err = item.error;\nconst hfStatus = String(item.status || '').toLowerCase();\nconst rawReason = String(\n  typeof err === 'string' ? err : (err && (err.message || err.description)) || item.message || (hfStatus ? 'status: ' + hfStatus : 'unknown error')\n);\nconst req = $('Parse Request').first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\n// Turn raw API errors like `401 - \"{\\n \\\"error\\\": {...}}\"` into the provider's own message + status code.\nconst statusMatch = rawReason.match(/^\\s*(\\d{3})\\b/);\nconst status = statusMatch ? statusMatch[1] : '';\nconst cleanReason = (() => {\n  const start = rawReason.indexOf('{');\n  const end = rawReason.lastIndexOf('}');\n  if (start !== -1 && end > start) {\n    const body = rawReason.slice(start, end + 1).replace(/\\\\n/g, ' ').replace(/\\\\\"/g, '\"');\n    try {\n      const o = JSON.parse(body);\n      const m = (o.error && (typeof o.error === 'string' ? o.error : o.error.message)) || o.message || o.detail || '';\n      if (m) return String(m);\n    } catch (parseErr) {}\n  }\n  return rawReason.replace(/^\\s*\\d{3}\\s*-\\s*/, '').replace(/\\\\[nt]/g, ' ').replace(/\\\\\"/g, '\"').replace(/\\s+/g, ' ').trim();\n})();\nconst reason = cleanReason.slice(0, 300) + (status ? ' (' + status + ')' : '');\n\n// Reads a node's normal output (branch 0). Without the 0, n8n reads the branch wired to this node,\n// which for Higgsfield Submit / Check Status is their empty error output. Never throws.\nconst outputOf = (name, which) => {\n  try {\n    const node = $(name);\n    if (!node.isExecuted) return {};\n    const it = which === 'last' ? node.last(0) : node.first(0);\n    return (it && it.json) || {};\n  } catch (e) {\n    return {};\n  }\n};\nconst requestId = String(item.request_id || outputOf('Higgsfield - Submit Seedance 2.5').request_id || '');\nconst videoUrl = String(outputOf('Higgsfield - Check Status', 'last').video?.url || '');\nconst promptHtml = String(outputOf('Parse & Finalize Prompt').prompt_html || '');\n\nconst noCost = 'Nothing was generated and no generation credits were used.';\nconst atHiggsfield = requestId\n  ? 'The clip is safe at Higgsfield under request <code>' + esc(requestId) + '</code>.'\n  : 'Check the job in the Higgsfield console.';\n// Out of credits is checked first: some APIs report it with 401/403, and it is not a bad key.\nconst noCredits = status === '402' || /credit|quota|insufficient|balance|billing|payment required/i.test(rawReason);\n// Bad-key wording varies: n8n nodes say \"Authorization failed - please check your credentials\" with no status code.\nconst authFail = !noCredits && (status === '401' || status === '403'\n  || /unauthori[sz]ed|forbidden|invalid api key|incorrect api key|invalid x-api-key|invalid_api_key|authentication_error|token is not valid|invalid credentials|authori[sz]ation failed|check your credentials/i.test(rawReason));\nconst moderated = hfStatus === 'nsfw' || /nsfw|moderation|content policy|safety/i.test(rawReason);\n\nconst outOfCredits = { provider: 'Higgsfield', stage: 'Generate', code: 'E502', what: 'Out of Higgsfield generation credits.', kept: 'Nothing was generated and nothing was charged. Top up credits, then send /start to try again. Your prompt is below.', prompt: true };\n\nconst cases = {\n  'Apify - Scrape Instagram Reels': { provider: 'Apify', stage: 'Scrape', code: 'E204', what: \"Couldn't find trends right now: Instagram scraping failed.\", kept: noCost, retry: true },\n  'Download Reel Thumbnail': { provider: 'Instagram', stage: 'Scrape', code: 'E205', what: \"Couldn't load the top reel's preview image, so it can't be analysed.\", kept: noCost, retry: true },\n  'Get Seed Thumbnail': { provider: 'Telegram', stage: 'Seed video', code: 'E104', what: \"Couldn't read the preview image of your seed video.\", kept: 'Send it again as a video (not as a file).' },\n  'Analyze Reel (OpenAI Vision)': { provider: 'OpenAI', stage: 'Analyse', code: 'E302', what: 'The video analysis (OpenAI) failed.', kept: noCost, retry: true },\n  'Write Seedance Prompt (Claude)': { provider: 'Anthropic (Claude)', stage: 'Prompt', code: 'E402', what: 'Writing the prompt (Claude) failed.', kept: noCost, retry: true },\n  'Higgsfield - Submit Seedance 2.5': noCredits\n    ? outOfCredits\n    : authFail\n      ? { provider: 'Higgsfield', stage: 'Generate', code: 'E501', what: 'Generation is paused for maintenance: Higgsfield rejected the API key.', kept: 'Nothing was generated. Your prompt is below.', prompt: true }\n      : { provider: 'Higgsfield', stage: 'Generate', code: 'E505', what: 'Could not submit the job to Higgsfield.', kept: 'Nothing was generated. Your prompt is below.', prompt: true },\n  // Higgsfield accepted the job, then the status check came back failed / nsfw / canceled.\n  'Route by Status': noCredits\n    ? outOfCredits\n    : moderated\n      ? { provider: 'Higgsfield', stage: 'Generate', code: 'E506', what: \"Generation was rejected by Higgsfield's content filter.\", kept: 'Nothing was generated. Try another niche, or send /start for a new prompt. The rejected prompt is below.', prompt: true }\n      : { provider: 'Higgsfield', stage: 'Generate', code: 'E506', what: 'Higgsfield could not generate this video (status: ' + (hfStatus || 'failed') + ').', kept: 'Send /start to try again. Request <code>' + esc(requestId) + '</code>. The prompt is below.', prompt: true },\n  'Higgsfield - Check Status': { provider: 'Higgsfield', stage: 'Generate', code: 'E510', what: 'Lost contact with Higgsfield while checking the job.', kept: 'The video may still finish. ' + atHiggsfield },\n  'Download Generated Video': { provider: 'Higgsfield', stage: 'Download', code: 'E601', what: 'Download failed.', kept: atHiggsfield },\n  'Send Video to Telegram': { provider: 'Telegram', stage: 'Deliver', code: 'E605', what: \"Couldn't send the video in this chat.\", kept: videoUrl ? 'Download it here: ' + esc(videoUrl) : atHiggsfield },\n};\nlet c = cases[failedNode] || { provider: '', stage: failedNode, code: 'E000', what: 'Something went wrong.', kept: atHiggsfield };\n\n// A rejected API key or an empty account is a setup problem: retrying can't fix it, an admin has to.\nif ((authFail || noCredits) && !['E501', 'E502'].includes(c.code)) {\n  c = {\n    ...c,\n    what: 'The bot has a setup problem: ' + (noCredits\n      ? 'the ' + c.provider + ' account is out of credits.'\n      : 'the ' + c.provider + ' API key was rejected.') + ' An admin needs to fix it.',\n    retry: false,\n    seed: c.provider === 'Apify',\n  };\n}\n\nconst isTrend = req.route === 'run' && Boolean(req.hashtag);\nconst offerRetry = Boolean(c.retry && isTrend);\nconst offerSeed = !offerRetry && Boolean(c.seed && isTrend);\nconst lines = [\n  'Job <code>' + esc(req.jobId) + '</code> stopped at <b>' + esc(c.stage) + '</b> (' + c.code + ').',\n  esc(c.what),\n  c.kept,\n  '',\n  '<i>Reason: ' + esc(reason) + '</i>',\n];\nif (c.prompt && promptHtml) lines.push('', '<b>Prompt</b>', promptHtml.slice(0, 2500));\nif (offerRetry) lines.push('', 'Retry, upload a seed video, or cancel?');\nif (offerSeed) lines.push('', 'You can still upload your own seed video, or cancel.');\n\nreturn [{\n  json: {\n    chatId: req.chatId,\n    jobId: req.jobId,\n    code: c.code,\n    failedNode,\n    authFail,\n    noCredits,\n    offerRetry,\n    offerSeed,\n    retryData: 'n:' + String(req.hashtag || '').slice(0, 30),\n    text: lines.join('\\n'),\n  },\n}];"
+      },
+      "id": "082c9488-f03e-4d2d-9a7c-131021d80252",
+      "name": "Build Error Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3664,
+        1504
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9d1e2f3a-offer-retry",
+              "leftValue": "={{ $json.offerRetry }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5fdc00d9-719d-4398-acaa-98fad9a14b2d",
+      "name": "Offer Retry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3904,
+        1504
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🔁 Retry",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.retryData }}"
+                    }
+                  },
+                  {
+                    "text": "🎬 Upload seed video",
+                    "additionalFields": {
+                      "callback_data": "m:seed"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✖ Cancel",
+                    "additionalFields": {
+                      "callback_data": "m:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "e181ed23-d58e-44ed-be3c-04bd24088ce8",
+      "name": "Send Error with Choices",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4144,
+        1408
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "cdfa18a1-aa40-416e-b225-df58b76b6141",
+      "name": "Send Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4384,
+        1760
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5b7c1d2e-offer-seed",
+              "leftValue": "={{ $json.offerSeed }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "10c12119-0eff-4526-83c3-fdfb51549316",
+      "name": "Offer Seed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4144,
+        1664
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🎬 Upload seed video",
+                    "additionalFields": {
+                      "callback_data": "m:seed"
+                    }
+                  },
+                  {
+                    "text": "✖ Cancel",
+                    "additionalFields": {
+                      "callback_data": "m:cancel"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "c5102066-751e-4ac0-aa80-ccd310b396a4",
+      "name": "Send Error with Seed Option",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4384,
+        1600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3e8f6a1b-scrape-ok",
+              "leftValue": "={{ (() => { try { return !$('Apify - Scrape Instagram Reels').all(1).some(i => i.json && (i.json.error || i.json.message)); } catch (e) { return true; } })() }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "39eea11a-5685-45ac-be55-942bd0163a35",
+      "name": "Scrape Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2352,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the Seedance prompt against the design doc rules (Stage 4, E401):\n// 80-1200 characters, English only, no on-screen text or logos, no brands or platforms, no hashtags, emoji or URLs.\n// The same code runs in Check Prompt (Claude's first answer) and Recheck Prompt (after Fix Prompt).\nconst res = $input.first().json;\nconst isRecheck = $prevNode.name === 'Fix Prompt (Claude)';\n\n// Fix call failed: keep the original prompt and its violations, so it goes to review instead of stopping the job.\nif (isRecheck && res.error) {\n  return [{ json: { ...$('Check Prompt').first().json, was_fixed: false, fix_failed: true } }];\n}\n\nconst raw = String(res.merged_response\n  || (Array.isArray(res.content) ? res.content.map(c => c.text || '').join('') : (res.content || res.text || '')));\n\nlet parsed = null;\ntry {\n  const cleaned = raw.replace(/\\x60\\x60\\x60(?:json)?/gi, '').trim();\n  parsed = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1));\n} catch (err) {\n  parsed = null;\n}\n\n// Output cut off (e.g. token limit): the JSON is broken, but the \"prompt\" field itself may be complete.\nlet salvaged = '';\nif (!parsed) {\n  const m = raw.match(/\"prompt\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"/);\n  if (m) {\n    try { salvaged = JSON.parse('\"' + m[1] + '\"'); } catch (err) { salvaged = ''; }\n  }\n}\n\nconst prompt = ((parsed && parsed.prompt) ? String(parsed.prompt) : (salvaged || raw)).trim();\nconst violations = [];\nif (!parsed && !salvaged) violations.push('Claude did not return valid JSON');\nif (prompt.length < 80) violations.push('too short: ' + prompt.length + ' characters (min 80)');\nif (prompt.length > 1200) violations.push('too long: ' + prompt.length + ' characters (max 1200)');\nif (/https?:\\/\\/|www\\./i.test(prompt)) violations.push('contains a URL');\nif (/(^|\\s)#[\\p{L}\\p{N}_]/u.test(prompt)) violations.push('contains a hashtag');\nif (/\\p{Extended_Pictographic}/u.test(prompt)) violations.push('contains emoji');\nif (/[Ѐ-ӿ؀-ۿ฀-๿぀-ヿ一-鿿가-힯]/.test(prompt)) violations.push('not English only');\n\n// Text or logo requests, ignoring sentences that rule them out (\"no captions\", \"without logos\").\nconst textWords = /\\b(on-screen text|text overlays?|captions?|subtitles?|title cards?|lettering|typography|logos?|watermarks?)\\b/i;\nconst negation = /\\b(no|without|avoid|never|free of|not)\\b/i;\nconst textAsks = prompt.split(/[.;\\n]/).filter(s => textWords.test(s) && !negation.test(s));\nif (textAsks.length) violations.push('asks for on-screen text or logos: \"' + textAsks[0].trim().slice(0, 80) + '\"');\n\nconst brands = /\\b(tiktok|instagram|youtube|facebook|nike|adidas|apple|iphone|samsung|coca[- ]?cola|pepsi|starbucks|mcdonald'?s|gucci|chanel|louis vuitton|dior|sephora|l'or[eé]al|netflix|disney|marvel|red bull|tesla)\\b/i;\nconst brandHit = prompt.match(brands);\nif (brandHit) violations.push('names a brand or platform: ' + brandHit[0]);\n\nconst sc = parsed && parsed.self_check;\nif (sc && typeof sc === 'object') {\n  const failedChecks = Object.keys(sc).filter(k => sc[k] === false);\n  if (failedChecks.length) violations.push(\"Claude's own self-check failed: \" + failedChecks.join(', '));\n}\n\n// Instruction for Fix Prompt (Claude), built here because n8n expressions can't contain the JSON braces.\nconst fixMessage = 'This Seedance prompt broke these rules:\\n- ' + violations.join('\\n- ')\n  + '\\n\\nPrompt:\\n' + prompt.slice(0, 4000)\n  + '\\n\\nRewrite it so it follows every rule. Keep the same shots, timing and mood. 80 to 1200 characters, English only, no on-screen text, captions, logos, brands, platforms, real people, hashtags, emojis or URLs.'\n  + '\\n\\nReturn only JSON with this shape, no markdown fences:\\n{\"prompt\": \"...\", \"self_check\": {\"no_text\": true, \"no_real_people\": true, \"no_brands\": true}}';\n\nreturn [{\n  json: {\n    base_prompt: prompt,\n    prompt_result: parsed,\n    salvaged: Boolean(salvaged),\n    violations,\n    valid: violations.length === 0,\n    was_fixed: isRecheck,\n    original_violations: isRecheck ? $('Check Prompt').first().json.violations : [],\n    fix_message: fixMessage,\n  },\n}];"
+      },
+      "id": "92d015f4-6936-41f8-bd60-2cf24b193d26",
+      "name": "Check Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3424,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7a2c4e6f-prompt-ok",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1046f788-7581-452e-a7aa-d0083467063e",
+      "name": "Prompt OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-fable-5-1"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.fix_message }}"
+            }
+          ]
+        },
+        "options": {
+          "includeMergedResponse": true,
+          "system": "You write generation prompts for ByteDance Seedance 2.5, run through the Higgsfield API. Inputs: an analysis JSON with a replication brief and risk flags, the requested duration and aspect ratio, an optional visual style profile, and a list of terms to avoid.\n\nWrite one prompt a video model can execute without ever seeing the original:\n- Open with the format and framing (vertical 9:16, N seconds). Then describe the shots in order, each with a time range, subject, action, camera movement, lens feel and lighting. The time ranges must add up to N seconds.\n- Be concrete and visual: materials, colours, motion, pacing, mood. Describe the style; never point at a source.\n- One line of audio direction (music feel, sound design; no dialogue unless asked).\n- Never name real people, brands, products, songs or platforms. Never ask for on-screen text, captions, subtitles, logos or watermarks. Nothing from the avoid list.\n- English only, 80 to 1200 characters, no hashtags, emojis or URLs.\n\nReturn only JSON. No markdown fences.",
+          "maxTokens": 8000
+        }
+      },
+      "id": "10375d7b-59e5-4624-9860-11613dbad828",
+      "name": "Fix Prompt (Claude)",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        3792,
+        48
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the Seedance prompt against the design doc rules (Stage 4, E401):\n// 80-1200 characters, English only, no on-screen text or logos, no brands or platforms, no hashtags, emoji or URLs.\n// The same code runs in Check Prompt (Claude's first answer) and Recheck Prompt (after Fix Prompt).\nconst res = $input.first().json;\nconst isRecheck = $prevNode.name === 'Fix Prompt (Claude)';\n\n// Fix call failed: keep the original prompt and its violations, so it goes to review instead of stopping the job.\nif (isRecheck && res.error) {\n  return [{ json: { ...$('Check Prompt').first().json, was_fixed: false, fix_failed: true } }];\n}\n\nconst raw = String(res.merged_response\n  || (Array.isArray(res.content) ? res.content.map(c => c.text || '').join('') : (res.content || res.text || '')));\n\nlet parsed = null;\ntry {\n  const cleaned = raw.replace(/\\x60\\x60\\x60(?:json)?/gi, '').trim();\n  parsed = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1));\n} catch (err) {\n  parsed = null;\n}\n\n// Output cut off (e.g. token limit): the JSON is broken, but the \"prompt\" field itself may be complete.\nlet salvaged = '';\nif (!parsed) {\n  const m = raw.match(/\"prompt\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"/);\n  if (m) {\n    try { salvaged = JSON.parse('\"' + m[1] + '\"'); } catch (err) { salvaged = ''; }\n  }\n}\n\nconst prompt = ((parsed && parsed.prompt) ? String(parsed.prompt) : (salvaged || raw)).trim();\nconst violations = [];\nif (!parsed && !salvaged) violations.push('Claude did not return valid JSON');\nif (prompt.length < 80) violations.push('too short: ' + prompt.length + ' characters (min 80)');\nif (prompt.length > 1200) violations.push('too long: ' + prompt.length + ' characters (max 1200)');\nif (/https?:\\/\\/|www\\./i.test(prompt)) violations.push('contains a URL');\nif (/(^|\\s)#[\\p{L}\\p{N}_]/u.test(prompt)) violations.push('contains a hashtag');\nif (/\\p{Extended_Pictographic}/u.test(prompt)) violations.push('contains emoji');\nif (/[Ѐ-ӿ؀-ۿ฀-๿぀-ヿ一-鿿가-힯]/.test(prompt)) violations.push('not English only');\n\n// Text or logo requests, ignoring sentences that rule them out (\"no captions\", \"without logos\").\nconst textWords = /\\b(on-screen text|text overlays?|captions?|subtitles?|title cards?|lettering|typography|logos?|watermarks?)\\b/i;\nconst negation = /\\b(no|without|avoid|never|free of|not)\\b/i;\nconst textAsks = prompt.split(/[.;\\n]/).filter(s => textWords.test(s) && !negation.test(s));\nif (textAsks.length) violations.push('asks for on-screen text or logos: \"' + textAsks[0].trim().slice(0, 80) + '\"');\n\nconst brands = /\\b(tiktok|instagram|youtube|facebook|nike|adidas|apple|iphone|samsung|coca[- ]?cola|pepsi|starbucks|mcdonald'?s|gucci|chanel|louis vuitton|dior|sephora|l'or[eé]al|netflix|disney|marvel|red bull|tesla)\\b/i;\nconst brandHit = prompt.match(brands);\nif (brandHit) violations.push('names a brand or platform: ' + brandHit[0]);\n\nconst sc = parsed && parsed.self_check;\nif (sc && typeof sc === 'object') {\n  const failedChecks = Object.keys(sc).filter(k => sc[k] === false);\n  if (failedChecks.length) violations.push(\"Claude's own self-check failed: \" + failedChecks.join(', '));\n}\n\n// Instruction for Fix Prompt (Claude), built here because n8n expressions can't contain the JSON braces.\nconst fixMessage = 'This Seedance prompt broke these rules:\\n- ' + violations.join('\\n- ')\n  + '\\n\\nPrompt:\\n' + prompt.slice(0, 4000)\n  + '\\n\\nRewrite it so it follows every rule. Keep the same shots, timing and mood. 80 to 1200 characters, English only, no on-screen text, captions, logos, brands, platforms, real people, hashtags, emojis or URLs.'\n  + '\\n\\nReturn only JSON with this shape, no markdown fences:\\n{\"prompt\": \"...\", \"self_check\": {\"no_text\": true, \"no_real_people\": true, \"no_brands\": true}}';\n\nreturn [{\n  json: {\n    base_prompt: prompt,\n    prompt_result: parsed,\n    salvaged: Boolean(salvaged),\n    violations,\n    valid: violations.length === 0,\n    was_fixed: isRecheck,\n    original_violations: isRecheck ? $('Check Prompt').first().json.violations : [],\n    fix_message: fixMessage,\n  },\n}];"
+      },
+      "id": "361f4b58-27af-440c-bb55-733967cedaf2",
+      "name": "Recheck Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3968,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse Request\").first().json.chatId }}",
+        "text": "=That's {{ $(\"Parse Request\").first().json.wrongType }}, not a video.\nSend your seed video as a reply to this message.\nmp4 or mov, up to 20 MB and 60 seconds. Send it as a video (not as a file) so Telegram includes a preview image.",
+        "replyMarkup": "forceReply",
+        "forceReply": {
+          "force_reply": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "6b4ef96c-b7bd-429b-aa97-a25fa6d434a7",
+      "name": "Send Not a Video",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1472
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $(\"Parse Request\").first().json.seed.fileId }}",
+        "additionalFields": {
+          "mimeType": "video/mp4"
+        }
+      },
+      "id": "cdfc3751-7d2b-4075-a58f-2fbe3410dfd4",
+      "name": "Get Seed Video",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2800,
+        832
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $(\"Pick Top Reel\").first().json.videoUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "71408188-7afb-4ca1-93a5-ab57d62d1c80",
+      "name": "Download Reel Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2800,
+        1024
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns Gemini's video analysis into the shape the Claude step reads ({ content: \"<analysis JSON text>\" }).\nconst j = $input.first().json;\nconst fromParts = parts => Array.isArray(parts) ? parts.map(p => (p && p.text) || '').join('') : '';\nconst text =\n  (typeof j.content === 'string' && j.content)\n  || (typeof j.text === 'string' && j.text)\n  || (j.content && fromParts(j.content.parts))\n  || (Array.isArray(j.candidates) && j.candidates[0] && j.candidates[0].content && fromParts(j.candidates[0].content.parts))\n  || JSON.stringify(j);\n\nreturn [{ json: { content: text, analysis_mode: 'video' } }];"
+      },
+      "id": "1c7a994e-5012-4276-9d38-4ddecbef2e9c",
+      "name": "Use Gemini Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3312,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6c1d0e2f-fallback-seed",
+              "leftValue": "={{ $(\"Set Source\").first().json.sourceType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "seed"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2dc318e2-385c-4d5e-8fcd-ec106ae88daf",
+      "name": "Gemini Failed: Is Seed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3088,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds a Gemini generateContent request with the video sent inline (base64).\n// Inline requests are limited to about 20 MB; larger videos fall back to the cover image + OpenAI.\nconst bin = $input.first().binary && $input.first().binary.data;\nif (!bin) throw new Error('No video file to analyse');\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (buf.length > 19 * 1024 * 1024) {\n  throw new Error('Video too large for inline Gemini analysis: ' + (buf.length / 1048576).toFixed(1) + ' MB');\n}\n\nconst src = $('Set Source').first().json;\nconst prompt = [\n  'You analyse short-form videos for a content team. You receive one full video (' + src.label + '), including its motion and audio, plus its metadata.',\n  '',\n  'Tasks:',\n  '1. Explain why this video performs or could perform: the hook in the first 2 seconds, structure and beats, pacing and cut rhythm, visual style, camera work, audio and music use, text overlays.',\n  '2. Write a replication brief that a text-to-video model can execute WITHOUT copying the original: describe format, scenes, camera, motion, lighting and mood in generic terms. Never name real people, brands, products or song titles in the brief; describe the style instead.',\n  '3. Set risk_flags for copyrighted music, real identifiable faces, brand logos, minors.',\n  '',\n  'Metadata:',\n  '- Source: ' + src.label,\n  '- Views: ' + (src.views || 'n/a'),\n  '- Likes: ' + (src.likes || 'n/a'),\n  '- Caption: ' + String(src.caption || '').slice(0, 1000),\n  '',\n  'Return only JSON with this shape, no prose and no markdown fences:',\n  JSON.stringify({\n    hook: '...', format: '...', beats: [{ t: 0, what: '...' }], pacing: '...', audio: '...', text_overlays: ['...'],\n    why_it_works: ['...'],\n    replication_brief: { concept: '...', scenes: [{ duration_s: 3, description: '...', camera: '...' }], style: '...', duration_s: 8, aspect_ratio: '9:16', avoid: ['baked-in text', 'brand logos', 'recognisable people'] },\n    risk_flags: { copyrighted_music: false, real_faces: false, brand_logos: false, minors: false },\n    confidence: 0.8, degraded: false,\n  }),\n].join('\\n');\n\nreturn [{\n  json: {\n    body: {\n      contents: [{\n        role: 'user',\n        parts: [\n          { inline_data: { mime_type: bin.mimeType || 'video/mp4', data: buf.toString('base64') } },\n          { text: prompt },\n        ],\n      }],\n      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192, temperature: 0.2 },\n    },\n    video_mb: Number((buf.length / 1048576).toFixed(1)),\n  },\n}];"
+      },
+      "id": "93521233-99ae-44c6-9dd7-62a74894777f",
+      "name": "Prepare Gemini Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3008,
+        928
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "0cc7530a-7bdd-41f8-884e-aebc61bbffe0",
+      "name": "Analyze Video (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3152,
+        928
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9b00efc2-a6d6-4aaf-8582-afd500928c98",
+      "name": "Analyze Video (Gemini backup)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3150,
+        1080
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Prepare Gemini Request').first(0).json.body) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Has Keyword?": {
+      "main": [
+        [
+          {
+            "node": "Send Scraping Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Usage Help",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Scraping Status": {
+      "main": [
+        [
+          {
+            "node": "Apify - Scrape Instagram Reels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify - Scrape Instagram Reels": {
+      "main": [
+        [
+          {
+            "node": "Normalize Reel Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Reel Fields": {
+      "main": [
+        [
+          {
+            "node": "Keep Videos Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Videos Only": {
+      "main": [
+        [
+          {
+            "node": "Sort by Views",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort by Views": {
+      "main": [
+        [
+          {
+            "node": "Pick Top Reel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Top Reel": {
+      "main": [
+        [
+          {
+            "node": "Found a Reel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Found a Reel?": {
+      "main": [
+        [
+          {
+            "node": "Set Source",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Scrape Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Reel Thumbnail": {
+      "main": [
+        [
+          {
+            "node": "Analyze Reel (OpenAI Vision)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Reel (OpenAI Vision)": {
+      "main": [
+        [
+          {
+            "node": "Write Seedance Prompt (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Seedance Prompt (Claude)": {
+      "main": [
+        [
+          {
+            "node": "Check Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Finalize Prompt": {
+      "main": [
+        [
+          {
+            "node": "Ask Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Submit Seedance 2.5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Submit Seedance 2.5": {
+      "main": [
+        [
+          {
+            "node": "Send Generating Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Generating Status": {
+      "main": [
+        [
+          {
+            "node": "Wait 20s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 20s": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Check Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Check Status": {
+      "main": [
+        [
+          {
+            "node": "Route by Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Status": {
+      "main": [
+        [
+          {
+            "node": "Download Generated Video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Under Time Limit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Generated Video": {
+      "main": [
+        [
+          {
+            "node": "Send Video to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Video to Telegram": {
+      "main": [
+        [
+          {
+            "node": "Send Prompt Used",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Under Time Limit?": {
+      "main": [
+        [
+          {
+            "node": "Wait 20s",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Timed Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Parse Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Request": {
+      "main": [
+        [
+          {
+            "node": "Is Button Tap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Button Tap?": {
+      "main": [
+        [
+          {
+            "node": "Answer Button Tap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Button Tap": {
+      "main": [
+        [
+          {
+            "node": "Route Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Request": {
+      "main": [
+        [
+          {
+            "node": "Send Main Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Niche Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask Seed Video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask Custom Niche",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Keyword?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Seed Video OK?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Not a Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seed Video OK?": {
+      "main": [
+        [
+          {
+            "node": "Send Seed Received",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Seed Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Seed Received": {
+      "main": [
+        [
+          {
+            "node": "Set Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Source": {
+      "main": [
+        [
+          {
+            "node": "Is Seed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Seed Thumbnail": {
+      "main": [
+        [
+          {
+            "node": "Analyze Reel (OpenAI Vision)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Message": {
+      "main": [
+        [
+          {
+            "node": "Offer Retry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer Retry?": {
+      "main": [
+        [
+          {
+            "node": "Send Error with Choices",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Offer Seed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer Seed?": {
+      "main": [
+        [
+          {
+            "node": "Send Error with Seed Option",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Send No Reels Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Prompt": {
+      "main": [
+        [
+          {
+            "node": "Prompt OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt OK?": {
+      "main": [
+        [
+          {
+            "node": "Parse & Finalize Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fix Prompt (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fix Prompt (Claude)": {
+      "main": [
+        [
+          {
+            "node": "Recheck Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recheck Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recheck Prompt": {
+      "main": [
+        [
+          {
+            "node": "Parse & Finalize Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Seed?": {
+      "main": [
+        [
+          {
+            "node": "Get Seed Video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Reel Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Seed Video": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gemini Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Seed Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Reel Video": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gemini Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Reel Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Failed: Is Seed?": {
+      "main": [
+        [
+          {
+            "node": "Get Seed Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Reel Thumbnail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Gemini Analysis": {
+      "main": [
+        [
+          {
+            "node": "Write Seedance Prompt (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gemini Request": {
+      "main": [
+        [
+          {
+            "node": "Analyze Video (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini Failed: Is Seed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Video (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Use Gemini Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Analyze Video (Gemini backup)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Video (Gemini backup)": {
+      "main": [
+        [
+          {
+            "node": "Use Gemini Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini Failed: Is Seed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  }
+}

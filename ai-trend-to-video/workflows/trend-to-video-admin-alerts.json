@@ -1,0 +1,85 @@
+{
+  "name": "Trend-to-Video — Admin Alerts",
+  "nodes": [
+    {
+      "id": "d5164367-c0f7-4757-9e38-6590d063268b",
+      "name": "On Workflow Crash",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "5c315115-27ba-4b44-ab99-6013005e0a2d",
+      "name": "Build Admin Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Admin alert (design doc: NEEDS_ATTENTION -> Telegram admin channel).\n// Runs when a watched workflow crashes, including when its own error replies fail.\n// Change ADMIN_CHAT_ID to send alerts to a different chat or channel.\nconst ADMIN_CHAT_ID = 'YOUR_TELEGRAM_CHAT_ID';\n\nconst d = $input.first().json;\nconst ex = d.execution || {};\nconst wf = d.workflow || {};\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst message = String((ex.error && (ex.error.message || ex.error.description)) || 'unknown error');\n\nconst lines = [\n  '\\u{1F6A8} <b>Workflow crashed</b> (needs attention)',\n  '',\n  '<b>Workflow:</b> ' + esc(wf.name || wf.id || 'unknown'),\n  '<b>Execution:</b> ' + esc(ex.id || '?') + (ex.id ? ' (job ID ends in -' + esc(ex.id) + ')' : ''),\n  '<b>Failed step:</b> ' + esc(ex.lastNodeExecuted || 'unknown'),\n  '<b>Error:</b> ' + esc(message.slice(0, 500)),\n];\nif (ex.url) lines.push('', '<a href=\"' + esc(ex.url) + '\">Open the execution in n8n</a>');\nlines.push('', 'The user may not have received a reply for this job.');\n\nreturn [{ json: { chatId: ADMIN_CHAT_ID, text: lines.join('\\n') } }];"
+      }
+    },
+    {
+      "id": "4f24b4e9-7831-4a40-bae8-7040bdb42492",
+      "name": "Send Admin Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On Workflow Crash": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Admin Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Admin Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}

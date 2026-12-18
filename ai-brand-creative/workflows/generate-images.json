@@ -1,0 +1,1115 @@
+{
+  "name": "Generate Images — Brand Creative",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "brand"
+            },
+            {
+              "name": "prompts",
+              "type": "array"
+            },
+            {
+              "name": "size"
+            },
+            {
+              "name": "mode"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "caption"
+            }
+          ]
+        }
+      },
+      "id": "de6d7398-c2ce-4f80-8480-0f79d0be3b49",
+      "name": "When Agent Calls",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks the agent's request and builds one image request per prompt (max 10 per request).\n// Each brand has its own asset folder: <ASSET_ROOT>/<brand>/ with logo*.png and <mode>-ref-N.png files.\nconst ASSET_ROOT = '/home/opc/.n8n-files';\nconst BRANDS = ['brand-a', 'brand-b', 'brand-c'];\nconst ADMIN_CHAT_ID = 'YOUR_TELEGRAM_CHAT_ID'; // test chat used when the agent passes no Telegram chat id (e.g. Preview)\n\n// Exact pixel sizes per ratio (gpt-image-2 needs multiples of 16).\nconst SIZES = {\n  '1:1': '1024x1024', 'square': '1024x1024',\n  '9:16': '1008x1792', 'story': '1008x1792', 'stories': '1008x1792', 'reels': '1008x1792',\n  '4:5': '1024x1280', 'feed': '1024x1280',\n  '2:3': '1024x1536', 'portrait': '1024x1536',\n  '16:9': '1792x1008', 'landscape': '1792x1008',\n  '3:2': '1536x1024',\n};\n// Output sizes the model cannot make directly: generated at the same shape, then resized to the exact pixels.\nconst EXACT = { '1080x1080': '1:1', '500x500': '1:1', '1920x1080': '16:9', '640x360': '16:9', '360x240': '3:2' };\n// Gemini backup takes an aspect ratio instead of a pixel size.\nconst ASPECT = { '1024x1024': '1:1', '1008x1792': '9:16', '1024x1280': '4:5', '1024x1536': '2:3', '1792x1008': '16:9', '1536x1024': '3:2' };\nconst inp = $input.first().json;\n\nconst brand = String(inp.brand || 'brand-a').toLowerCase().replace(/[^a-z0-9]/g, '');\nif (!BRANDS.includes(brand)) throw new Error('Unknown brand: ' + inp.brand + '. Expected one of ' + BRANDS.join(', '));\n\nlet prompts = inp.prompts;\nif (typeof prompts === 'string') {\n  try { prompts = JSON.parse(prompts); } catch (e) { prompts = prompts.split(/\\n{2,}/); }\n}\nprompts = (Array.isArray(prompts) ? prompts : [prompts])\n  .map(p => String(p || '').trim())\n  .filter(Boolean)\n  .slice(0, 10);\nif (!prompts.length) throw new Error('No image prompts were given.');\n\nconst sizeIn = String(inp.size || '1:1').trim().toLowerCase().replace(/\\s+/g, '').replace(/[×*]/g, 'x');\nconst exact = EXACT[sizeIn] ? sizeIn : null;\nlet size = exact ? SIZES[EXACT[exact]] : sizeIn;\nsize = SIZES[size] || (ASPECT[size] ? size : '1024x1024');\nconst [outW, outH] = (exact || size).split('x').map(Number);\n\nconst mode = /retarget/i.test(String(inp.mode || '')) ? 'retargeting' : 'acquisition';\nconst chatId = String(inp.chat_id || '').trim() || ADMIN_CHAT_ID;\nconst caption = String(inp.caption || '').slice(0, 900);\n\nreturn prompts.map((prompt, i) => ({\n  json: {\n    index: i + 1,\n    total: prompts.length,\n    brand,\n    mode,\n    assetDir: ASSET_ROOT + '/' + brand,\n    chatId,\n    caption: (caption ? caption + ' ' : '') + '(' + (i + 1) + '/' + prompts.length + ')',\n    aspect: ASPECT[size],\n    resize: !!exact,\n    outW,\n    outH,\n    body: { model: 'gpt-image-2', prompt, size, quality: 'medium', output_format: 'jpeg' },\n  },\n}));"
+      },
+      "id": "71305370-5e5d-4f06-a63d-85f91edf8418",
+      "name": "Prepare Prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/edits",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.body.model }}"
+            },
+            {
+              "name": "prompt",
+              "value": "={{ $json.finalPrompt }}"
+            },
+            {
+              "name": "size",
+              "value": "={{ $json.body.size }}"
+            },
+            {
+              "name": "quality",
+              "value": "={{ $json.body.quality }}"
+            },
+            {
+              "name": "output_format",
+              "value": "jpeg"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "image[]",
+              "inputDataFieldName": "ref1"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "image[]",
+              "inputDataFieldName": "ref2"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "image[]",
+              "inputDataFieldName": "ref3"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "image[]",
+              "inputDataFieldName": "logo"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 0
+            }
+          },
+          "timeout": 240000
+        }
+      },
+      "id": "49e4f082-6146-4906-a540-19d2ff08cea1",
+      "name": "OpenAI Image (with refs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns each OpenAI reply into a JPEG for Telegram, or marks it for the Gemini backup.\nconst reqs = $('Attach Assets').all();\nreturn $input.all().map((item, i) => {\n  const req = reqs[i] ? reqs[i].json : {};\n  const out = { index: req.index, chatId: req.chatId, caption: req.caption, brand: req.brand, resize: req.resize, outW: req.outW, outH: req.outH };\n  const b64 = item.json.data && item.json.data[0] && item.json.data[0].b64_json;\n  if (!b64) {\n    const err = item.json.error;\n    const msg = typeof err === 'string' ? err : (err && (err.description || err.message)) || 'no image returned';\n    return { json: { ...out, ok: false, aspect: req.aspect, prompt: req.body && req.body.prompt, error: String(msg).slice(0, 300) } };\n  }\n  return {\n    json: { ...out, ok: true },\n    binary: { data: { data: b64, mimeType: 'image/jpeg', fileName: (req.brand || 'brand') + '-' + req.index + '.jpg', fileExtension: 'jpg' } },\n  };\n});"
+      },
+      "id": "b3a65a35-d2db-46cb-86fa-3e38dface861",
+      "name": "To Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "={{ $json.chatId }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "={{ $json.caption }}"
+        }
+      },
+      "id": "7ab3ae1d-ff26-4995-b924-8a863a2dae8b",
+      "name": "Send Image",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        528
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One summary for the agent: how many images were made and delivered, how many used the Gemini backup, and why any failed.\nconst made = $('Merge Results').all().map(i => i.json);\nconst sent = $input.all().map(i => i.json);\nconst generated = made.filter(m => m.ok).length;\nconst delivered = sent.filter(s => s.ok === true && s.result).length;\nconst backup = made.filter(m => m.ok && m.backup).length;\nlet resizeFailed = 0;\ntry { resizeFailed = $('Restore Original').all().length; } catch (e) { resizeFailed = 0; }\nconst exactSize = made.some(m => m.resize) ? made.find(m => m.resize).outW + 'x' + made.find(m => m.resize).outH : null;\nconst errors = made.filter(m => !m.ok).map(m => 'Image ' + m.index + ': ' + m.error);\nreturn [{\n  json: {\n    requested: made.length,\n    generated,\n    delivered,\n    made_with_backup_model: backup,\n    failed: made.length - delivered,\n    exact_size: exactSize,\n    sent_as_file: exactSize ? delivered - resizeFailed : 0,\n    resize_failed: resizeFailed,\n    errors: errors.slice(0, 5),\n    note: (delivered === made.length\n      ? 'All images were sent to the chat.'\n      : 'Some images failed. Tell the user how many arrived and offer to retry the missing ones.')\n      + (exactSize && !resizeFailed ? ' Exact-size images were sent as files so Telegram keeps the exact pixels.' : '')\n      + (resizeFailed ? ' Resizing to ' + exactSize + ' failed, so the original size was sent instead. Tell the user.' : ''),\n  },\n}];"
+      },
+      "id": "78b3599e-c4b2-4c9b-9113-fc5b6cc0b796",
+      "name": "Result for Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3312,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b1a2c3d4-need-backup",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dcdaddb5-5f3c-4757-bf22-054298bdf356",
+      "name": "Need Backup?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1136,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Backup: builds a Gemini image request for each image OpenAI could not make.\nreturn $input.all().map(i => ({\n  json: {\n    ...i.json,\n    gbody: {\n      contents: [{ role: 'user', parts: [{ text: i.json.prompt }] }],\n      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: i.json.aspect || '1:1' } },\n    },\n  },\n}));"
+      },
+      "id": "65e2dfa1-1902-4556-a006-b5def5ccec7d",
+      "name": "Gemini Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gbody) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 0
+            }
+          },
+          "timeout": 150000
+        }
+      },
+      "id": "96a5e4db-7d03-42f1-b244-a98ca097238b",
+      "name": "Gemini Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1552,
+        208
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns each Gemini reply into an image for Telegram, or keeps both errors if the backup also failed.\nconst reqs = $('Gemini Body').all();\nreturn $input.all().map((item, i) => {\n  const req = reqs[i] ? reqs[i].json : {};\n  const out = { index: req.index, chatId: req.chatId, caption: req.caption, brand: req.brand, resize: req.resize, outW: req.outW, outH: req.outH };\n  const parts = ((((item.json.candidates || [])[0]) || {}).content || {}).parts || [];\n  const img = parts.find(p => p.inlineData || p.inline_data);\n  const d = img && (img.inlineData || img.inline_data);\n  if (!d) {\n    const e = item.json.error;\n    const gmsg = typeof e === 'string' ? e : (e && (e.description || e.message)) || 'no image returned';\n    return { json: { ...out, ok: false, error: 'OpenAI: ' + req.error + ' | Gemini: ' + String(gmsg).slice(0, 200) } };\n  }\n  return {\n    json: { ...out, ok: true, backup: true },\n    binary: { data: { data: d.data, mimeType: d.mimeType || d.mime_type || 'image/png', fileName: (req.brand || 'brand') + '-' + req.index + '.png', fileExtension: 'png' } },\n  };\n});"
+      },
+      "id": "529f0711-19ad-434a-8b0e-a3a1a822ca0a",
+      "name": "Gemini To Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        208
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ce363661-f396-449b-98b1-20ebd190450e",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1984,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Prepare Prompts').first().json.assetDir }}/*.png",
+        "options": {}
+      },
+      "id": "e973516d-7b39-4497-81c6-762435c2aa7d",
+      "name": "Read Brand Assets",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        512,
+        128
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Adds the brand's official logo and the reference ads for the chosen mode to every image request.\nconst files = $input.all().filter(i => i.binary && i.binary.data);\nconst reqs = $('Prepare Prompts').all();\nconst { mode, brand, assetDir } = reqs[0].json;\nconst brandName = brand.charAt(0).toUpperCase() + brand.slice(1);\nconst name = f => String(f.binary.data.fileName || '').toLowerCase();\n\nconst logo = files.find(f => name(f).startsWith('logo'));\nif (!logo) throw new Error('Brand logo not found in ' + assetDir);\n\n// Up to 3 reference ads for this mode; fewer than 3 are repeated so the request always has 3 slots.\nconst refs = files.filter(f => name(f).startsWith(mode + '-ref-')).map(f => f.binary.data).slice(0, 3);\nwhile (refs.length && refs.length < 3) refs.push(refs[0]);\n\nconst styleNote = refs.length\n  ? 'Match the visual style, colours, lighting, typography and layout feel of the provided reference ads, but create a new, original composition with the text given below. '\n  : '';\nconst logoNote = 'One provided image is the official ' + brandName + ' logo: place it in the ad and reproduce it exactly, without redesigning or misspelling it. ';\n\nreturn reqs.map(r => ({\n  json: { ...r.json, refCount: refs.length, finalPrompt: styleNote + logoNote + r.json.body.prompt },\n  binary: refs.length\n    ? { ref1: refs[0], ref2: refs[1], ref3: refs[2], logo: logo.binary.data }\n    : { logo: logo.binary.data },\n}));"
+      },
+      "id": "dcfa3b2d-5e94-4748-aabc-9bab830135a3",
+      "name": "Attach Assets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c7e1a2b3-has-refs",
+              "leftValue": "={{ $json.refCount }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c736ab44-d517-4619-8df3-e0e1749c6b2f",
+      "name": "Has References?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/edits",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.body.model }}"
+            },
+            {
+              "name": "prompt",
+              "value": "={{ $json.finalPrompt }}"
+            },
+            {
+              "name": "size",
+              "value": "={{ $json.body.size }}"
+            },
+            {
+              "name": "quality",
+              "value": "={{ $json.body.quality }}"
+            },
+            {
+              "name": "output_format",
+              "value": "jpeg"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "image[]",
+              "inputDataFieldName": "logo"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 0
+            }
+          },
+          "timeout": 240000
+        }
+      },
+      "id": "1b5dd50e-d372-461d-8d40-47cf3b8f9811",
+      "name": "OpenAI Image (logo only)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1104,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e1x-ok",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            },
+            {
+              "id": "e1x-resize",
+              "leftValue": "={{ $json.resize }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "891e2ba3-f294-46f1-8d78-4655665296ae",
+      "name": "Exact Size?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2208,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "resize",
+        "width": "={{ $json.outW }}",
+        "height": "={{ $json.outH }}",
+        "resizeOption": "ignoreAspectRatio",
+        "options": {
+          "fileName": "={{ $json.brand }}-{{ $json.outW }}x{{ $json.outH }}-{{ $json.index }}.jpg",
+          "format": "jpeg",
+          "quality": 92
+        }
+      },
+      "id": "4c55dd2d-e098-45d1-bfaa-84fea596639a",
+      "name": "Resize to Exact",
+      "type": "n8n-nodes-base.editImage",
+      "typeVersion": 1.1,
+      "position": [
+        2432,
+        208
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "sendDocument",
+        "chatId": "={{ $json.chatId }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "={{ $json.caption }}"
+        }
+      },
+      "id": "3c202c17-5f9a-4d9f-99db-3923888cdce9",
+      "name": "Send File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The exact-size resize failed (for example GraphicsMagick is missing): send the original image instead.\nconst originals = $('Exact Size?').all(0);\nreturn $input.all().map((item, i) => {\n  const idx = item.pairedItem && typeof item.pairedItem.item === 'number' ? item.pairedItem.item : i;\n  const orig = originals[idx] || originals[i];\n  return { json: { ...orig.json, resizeFailed: true }, binary: orig.binary };\n});"
+      },
+      "id": "3830c4fd-38b6-4417-9dc6-6fefbbadd2c8",
+      "name": "Restore Original",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "={{ $json.chatId }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "={{ $json.caption }}"
+        }
+      },
+      "id": "bbfaa31c-8da7-4cd1-8b29-7f375248c338",
+      "name": "Send Original",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2864,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "2f47a41d-8c29-4e43-b83d-521eac69dbb5",
+      "name": "Merge Sent",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3088,
+        320
+      ]
+    },
+    {
+      "id": "adfe1015-2a87-48c4-8b4c-d134a6654913",
+      "name": "Any Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3536,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f1-any-failed",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7ac006e3-5e1f-40a9-b16f-6666fc1b287c",
+      "name": "Tell Buyer Failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3760,
+        240
+      ],
+      "parameters": {
+        "chatId": "={{ $('Prepare Prompts').first().json.chatId }}",
+        "text": "={{ $json.failed }} of {{ $json.requested }} image(s) could not be made this time. Sorry! Just send retry and I will make the missing ones again.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e46785a5-af79-4f59-9f5b-aeba5c1ab4f5",
+      "name": "Draft Delivered?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3536,
+        512
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d1-is-draft",
+              "leftValue": "={{ String($('Prepare Prompts').first().json.caption || '').toUpperCase().includes('DRAFT') && $json.delivered > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "27b8b1ee-0db1-4047-8e85-f453d9ed770c",
+      "name": "Draft Ready Note",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3760,
+        480
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Prepare Prompts').first().json.chatId }}",
+        "text": "Nandito na ang draft ☝️ Approve or Revise?",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve"
+                  },
+                  {
+                    "text": "Revise"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true,
+          "one_time_keyboard": true
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "1b184fc5-5b10-43ec-8afd-3a24bd9efdb6",
+      "name": "Final Images Delivered?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3536,
+        704
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fd1-final",
+              "leftValue": "={{ !String($('Prepare Prompts').first().json.caption || '').toUpperCase().includes('DRAFT') && $json.delivered > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fdcf1770-55bd-406a-b267-0188191bd711",
+      "name": "Ask For Changes",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3760,
+        672
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Prepare Prompts').first().json.chatId }}",
+        "text": "Nandito na lahat ng images ☝️ May gusto ka bang baguhin?",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Done"
+                  },
+                  {
+                    "text": "Edit an image"
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "New request"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true,
+          "one_time_keyboard": true
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "When Agent Calls": {
+      "main": [
+        [
+          {
+            "node": "Prepare Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To Image": {
+      "main": [
+        [
+          {
+            "node": "Need Backup?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need Backup?": {
+      "main": [
+        [
+          {
+            "node": "Gemini Body",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Body": {
+      "main": [
+        [
+          {
+            "node": "Gemini Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Image": {
+      "main": [
+        [
+          {
+            "node": "Gemini To Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini To Image": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "OpenAI Image (with refs)": {
+      "main": [
+        [
+          {
+            "node": "To Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Prompts": {
+      "main": [
+        [
+          {
+            "node": "Read Brand Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Brand Assets": {
+      "main": [
+        [
+          {
+            "node": "Attach Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Assets": {
+      "main": [
+        [
+          {
+            "node": "Has References?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has References?": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Image (with refs)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI Image (logo only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Image (logo only)": {
+      "main": [
+        [
+          {
+            "node": "To Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Exact Size?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exact Size?": {
+      "main": [
+        [
+          {
+            "node": "Resize to Exact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resize to Exact": {
+      "main": [
+        [
+          {
+            "node": "Send File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore Original",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Original": {
+      "main": [
+        [
+          {
+            "node": "Send Original",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send File": {
+      "main": [
+        [
+          {
+            "node": "Merge Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Original": {
+      "main": [
+        [
+          {
+            "node": "Merge Sent",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Send Image": {
+      "main": [
+        [
+          {
+            "node": "Merge Sent",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge Sent": {
+      "main": [
+        [
+          {
+            "node": "Result for Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result for Agent": {
+      "main": [
+        [
+          {
+            "node": "Any Failed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Draft Delivered?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Final Images Delivered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Failed?": {
+      "main": [
+        [
+          {
+            "node": "Tell Buyer Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Delivered?": {
+      "main": [
+        [
+          {
+            "node": "Draft Ready Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Images Delivered?": {
+      "main": [
+        [
+          {
+            "node": "Ask For Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  }
+}

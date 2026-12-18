@@ -1,0 +1,543 @@
+{
+  "id": "bhDemoGateway001",
+  "name": "BuildHawk Demo: Approval gateway and console",
+  "nodes": [
+    {
+      "id": "78d62ed4-e6d2-40e7-b964-be0f77e34fa8",
+      "position": [
+        0,
+        0
+      ],
+      "name": "Open console",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "b937f9af-3218-479c-ae65-592ab25ab50b",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "bh/console",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "4197f9f5-dfe1-4e23-9855-44ea884e0ad8",
+      "position": [
+        240,
+        0
+      ],
+      "name": "Which client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { client_id: parseInt($in.query?.client, 10) || 1, msg: String($in.query?.msg || '').slice(0, 200) } }];"
+      }
+    },
+    {
+      "id": "472c1bd6-9051-40a2-a8ef-74d81a0dce8a",
+      "position": [
+        480,
+        0
+      ],
+      "name": "Clients",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, name FROM clients ORDER BY id",
+        "options": {
+          "queryReplacement": "={{ [  ] }}"
+        }
+      }
+    },
+    {
+      "id": "15327822-0652-44c4-84c0-2d67cef0cf8a",
+      "position": [
+        720,
+        0
+      ],
+      "name": "Approvals",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT a.ref, a.proposed_by, a.action_type, a.summary, a.flags, a.status, a.decided_by,\n  DATE_FORMAT(a.created_at, '%d %b %H:%i') AS created, j.job_no\nFROM approvals a JOIN jobs j ON j.id = a.job_id\nWHERE a.client_id = $1 ORDER BY a.status = 'pending' DESC, a.id DESC LIMIT 12",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "29cde023-9277-4c93-8384-ec9504352850",
+      "position": [
+        960,
+        0
+      ],
+      "name": "Tasks",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.ref, t.from_bot, t.to_bot, t.type, t.summary, t.status, TIMESTAMPDIFF(HOUR, t.updated_at, NOW()) AS idle_hours\nFROM tasks t WHERE t.client_id = $1 ORDER BY t.id DESC LIMIT 15",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "d5f68f22-1d98-4a12-9609-c306a3648d7e",
+      "position": [
+        1200,
+        0
+      ],
+      "name": "Wunderbuild records",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM (\n  SELECT 'PO' AS kind, p.po_no AS ref, j.job_no, CONCAT(p.supplier, ': ', p.description) AS description, p.amount, p.status, p.last_changed_by, p.created_at\n    FROM wb_purchase_orders p JOIN jobs j ON j.id = p.job_id WHERE p.client_id = $1\n  UNION ALL\n  SELECT 'Variation', v.var_no, j.job_no, v.description, v.amount, v.status, v.last_changed_by, v.created_at\n    FROM wb_variations v JOIN jobs j ON j.id = v.job_id WHERE v.client_id = $2\n  UNION ALL\n  SELECT 'Claim', c.claim_no, j.job_no, c.stage, c.amount, c.status, c.last_changed_by, c.created_at\n    FROM wb_progress_claims c JOIN jobs j ON j.id = c.job_id WHERE c.client_id = $3\n) x ORDER BY created_at DESC LIMIT 10",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id, $('Which client').first().json.client_id, $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "56282834-67b3-4e73-8891-7b12c8e8a452",
+      "position": [
+        1440,
+        0
+      ],
+      "name": "Email drafts",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT from_bot, to_addr, subject, body, DATE_FORMAT(created_at, '%d %b %H:%i') AS created FROM email_drafts WHERE client_id = $1 ORDER BY id DESC LIMIT 5",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "7bd956a9-ab2e-4c59-b3ec-9f19c0847195",
+      "position": [
+        1680,
+        0
+      ],
+      "name": "Change log",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT DATE_FORMAT(ts, '%d %b %H:%i:%s') AS ts, actor_bot, db_user, event, target, detail, approval_ref, approved_by FROM audit_log WHERE client_id = $1 ORDER BY id DESC LIMIT 25",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "b7ef9f24-5cbf-4d78-9b0d-ab9e7a61fd82",
+      "position": [
+        1920,
+        0
+      ],
+      "name": "Render console",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { client_id, msg } = $('Which client').first().json;\nconst clients = rows('Clients');\nconst client = clients.find((c) => Number(c.id) === client_id) || { name: 'Unknown client' };\nconst bot = (b) => `<span class=\"bot bot-${esc(b)}\">${esc(String(b).replace('_', ' '))}</span>`;\nconst table = (head, body) => body.length ? `<div class=\"scroll\"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody></table></div>` : '<p class=\"muted\">Nothing yet.</p>';\n\nconst approvals = rows('Approvals').map((a) => `<tr class=\"${a.status}\"><td><code>${esc(a.ref)}</code></td><td>${bot(a.proposed_by)}</td><td>${esc(a.summary)}${a.flags ? `<div class=\"flag\">${esc(a.flags)}</div>` : ''}</td><td>${a.status === 'pending'\n  ? `<form method=\"post\" action=\"/webhook/bh/decide\" class=\"decide\"><input type=\"hidden\" name=\"approval_ref\" value=\"${esc(a.ref)}\"><input type=\"hidden\" name=\"client_id\" value=\"${client_id}\"><input name=\"approver\" placeholder=\"Your name\" required><button name=\"decision\" value=\"approve\">Approve</button><button name=\"decision\" value=\"reject\" class=\"ghost\">Reject</button></form>`\n  : `<span class=\"pill ${a.status}\">${esc(a.status)}</span> <span class=\"muted\">by ${esc(a.decided_by)}</span>`}</td></tr>`);\n\nconst tasks = rows('Tasks').map((t) => {\n  const stalled = t.status !== 'done' && t.status !== 'rejected' && Number(t.idle_hours) >= 48;\n  return `<tr><td><code>${esc(t.ref)}</code></td><td>${bot(t.from_bot)} → ${bot(t.to_bot)}</td><td>${esc(t.summary)}</td><td><span class=\"pill ${stalled ? 'stalled' : t.status}\">${stalled ? 'stalled' : esc(t.status.replace('_', ' '))}</span></td><td class=\"num\">${esc(t.idle_hours)}h</td></tr>`;\n});\n\nconst records = rows('Wunderbuild records').map((r) => `<tr><td>${esc(r.kind)}</td><td><code>${esc(r.ref)}</code></td><td>${esc(r.job_no)}</td><td>${esc(r.description)}</td><td class=\"num\">${money(r.amount)}</td><td><span class=\"pill ${esc(r.status)}\">${esc(r.status)}</span></td><td><code>${esc(r.last_changed_by || 'imported')}</code></td></tr>`);\n\nconst drafts = rows('Email drafts').map((d) => `<details><summary><span class=\"pill draft\">draft</span> ${bot(d.from_bot)} to ${esc(d.to_addr)}: <b>${esc(d.subject)}</b> <span class=\"muted\">${esc(d.created)}</span></summary><pre>${esc(d.body)}</pre></details>`);\n\nconst log = rows('Change log').map((l) => `<tr><td class=\"muted\">${esc(l.ts)}</td><td>${bot(l.actor_bot)}</td><td><code>${esc(l.db_user)}</code></td><td>${esc(l.event)}</td><td>${esc(l.target)}</td><td>${esc(l.detail)}${l.approved_by ? ` <span class=\"muted\">(${/reject/i.test(l.event) ? 'rejected' : 'approved'} by ${esc(l.approved_by)})</span>` : ''}</td></tr>`);\n\nconst samples = [\n  'Raise a PO for J-101: Coastal Timber Supplies, roof trusses and stage 2 frames, $18,000 ex GST, cost code 1200.',\n  'PO for J-101 from Coastal Timber Supplies for extra framing timber, $26,000 ex GST, code 1200.',\n  'Draft a variation for J-101: homeowner wants a skylight in the hallway, $2,300 ex GST.',\n  'Raise a PO on job R-201 for $5,000 of concrete from Ridge Concrete, code 1100.',\n];\nconst body = `\n<header><div><div class=\"eyebrow\">BuildHawk · AI employee demo</div><h1>${esc(client.name)}</h1></div>\n<nav>${clients.map((c) => `<a href=\"?client=${c.id}\" class=\"${Number(c.id) === client_id ? 'on' : ''}\">${esc(c.name)}</a>`).join('')}</nav></header>\n${msg ? `<div class=\"banner\">${esc(msg)}</div>` : ''}\n<main>\n<section class=\"grid2\">\n  <div class=\"card\"><h2>Ask the Contract Admin bot</h2>\n    <form method=\"post\" action=\"/webhook/bh/ca/request\" class=\"ask\">\n<input type=\"hidden\" name=\"client_id\" value=\"${client_id}\"><input type=\"hidden\" name=\"via\" value=\"console\">\n<textarea name=\"text\" id=\"req\" rows=\"3\" required placeholder=\"e.g. Raise a PO for J-101 ...\"></textarea>\n<div class=\"row\"><input name=\"requested_by\" placeholder=\"Requested by\" value=\"Office\"><button>Send to bot</button></div>\n    </form>\n    <div class=\"samples\">${samples.map((s) => `<button type=\"button\" class=\"chip\" onclick=\"document.getElementById('req').value=this.dataset.t\" data-t=\"${esc(s)}\">${esc(s.slice(0, 42))}…</button>`).join('')}</div>\n    <p class=\"muted\">Takes about 10–20 seconds: Contract Admin reads it, hands it to Finance for a budget check, then files it for approval.</p>\n  </div>\n  <div class=\"card\"><h2>Head of Operations</h2>\n    <p>Runs every weekday at 7am (Sydney time). Reports what's done, waiting for approval and stalled, adds Finance's overrun alerts, chases anything stuck, and saves the report as an email draft.</p>\n    <p><a class=\"btn\" href=\"/webhook/bh/ops/report?client=${client_id}\">Run today's report now</a> <a class=\"btn ghost\" href=\"/webhook/bh/xero/bills?client=${client_id}&view=html\">View Xero bills (read-only)</a></p>\n    <h3>Rules enforced by permissions and code, not the prompt</h3>\n    <ul class=\"rules\"><li>Bots can only <b>propose</b>; only the gateway writes to Wunderbuild, after a person approves</li><li>Finance's login has no access to bank transactions</li><li>Emails are saved as drafts; nothing can send</li><li>Every query is scoped to one client</li><li>The change log can't be edited or deleted</li></ul>\n  </div>\n</section>\n<section class=\"card\"><h2>Waiting for approval</h2>${table(['Ref', 'Proposed by', 'What', 'Decision'], approvals)}</section>\n<section class=\"card\"><h2>Wunderbuild (mock): latest records</h2>${table(['Type', 'Ref', 'Job', 'Description', 'Amount', 'Status', 'Changed by (DB login)'], records)}</section>\n<section class=\"card\"><h2>Tasks and hand-offs</h2>${table(['Ref', 'Hand-off', 'Task', 'Status', 'Idle'], tasks)}</section>\n<section class=\"card\"><h2>Email drafts</h2>${drafts.join('') || '<p class=\"muted\">Nothing yet.</p>'}</section>\n<section class=\"card\"><h2>Change log</h2><p class=\"muted\">Append-only. <code>db_user</code> is stamped by the database from the login that made the change, so a bot can't claim to be another bot.</p>${table(['When', 'Bot', 'DB login', 'Event', 'Target', 'Detail'], log)}</section>\n</main>`;\nreturn [{ json: { content_type: 'text/html', response_body: page('BuildHawk AI employees', body) } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "7473f23d-cf37-456c-9447-d1eb7c59d323",
+      "position": [
+        2160,
+        0
+      ],
+      "name": "Show console",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f72d6d57-df3a-4930-a757-054097edcdce",
+      "position": [
+        0,
+        220
+      ],
+      "name": "Decision",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "72fa52ba-007b-4491-8528-32ab13cef8e0",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bh/decide",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "8dc50b58-54d2-4d5e-8c10-9171ac3efaf9",
+      "position": [
+        240,
+        220
+      ],
+      "name": "Read decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nconst b = $in.body || {};\nconst d = {\n  approval_ref: String(b.approval_ref || ''), client_id: parseInt(b.client_id, 10) || 0,\n  decision: b.decision === 'approve' ? 'approve' : 'reject', approver: String(b.approver || '').trim().slice(0, 80),\n};\nif (!d.approver) throw new Error('An approver name is required');\nreturn [{ json: d }];\n    "
+      }
+    },
+    {
+      "id": "4b7fbdb7-3948-41d4-add1-641898fe25c9",
+      "position": [
+        480,
+        220
+      ],
+      "name": "Load approval",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT a.*, j.job_no FROM approvals a JOIN jobs j ON j.id = a.job_id WHERE a.ref = $1 AND a.client_id = $2 AND a.status = 'pending'",
+        "options": {
+          "queryReplacement": "={{ [ $json.approval_ref, $json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "f66d3f01-3b26-4457-87b0-55f39695741a",
+      "position": [
+        720,
+        220
+      ],
+      "name": "Plan the change",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst d = $('Read decision').first().json;\nconst a = rows('Load approval')[0];\nif (!a) {\n  return [{ json: { msg: `${d.approval_ref} was already decided or does not belong to this client. Nothing changed.`,\n    sql: \"INSERT INTO audit_log (client_id, actor_bot, event, target, detail, approval_ref, approved_by) VALUES ($1, 'gateway', 'decision_ignored', 'approvals', 'Not pending or wrong client', $2, $3)\",\n    params: [d.client_id, d.approval_ref, d.approver] } }];\n}\nconst p = typeof a.payload === 'string' ? JSON.parse(a.payload) : a.payload;\nconst out = [];\nlet msg;\nif (d.decision === 'approve') {\n  let target;\n  if (a.action_type === 'create_po') {\n    target = 'PO-' + (2000 + Number(a.id));\n    out.push({ sql: \"INSERT INTO wb_purchase_orders (client_id, job_id, po_no, supplier, cost_code, description, amount, status, approval_ref) VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8)\",\n      params: [a.client_id, a.job_id, target, p.supplier, p.cost_code, p.description, p.amount, a.ref] });\n  } else if (a.action_type === 'create_variation') {\n    target = p.var_no || 'VAR-' + (100 + Number(a.id));\n    out.push({ sql: \"INSERT INTO wb_variations (client_id, job_id, var_no, description, amount, status, approval_ref) VALUES ($1, $2, $3, $4, $5, 'draft', $6)\",\n      params: [a.client_id, a.job_id, target, p.description, p.amount, a.ref] });\n  } else {\n    target = 'PC-' + (100 + Number(a.id));\n    out.push({ sql: \"INSERT INTO wb_progress_claims (client_id, job_id, claim_no, stage, amount, status, approval_ref) VALUES ($1, $2, $3, $4, $5, 'draft', $6)\",\n      params: [a.client_id, a.job_id, target, p.stage, p.amount, a.ref] });\n  }\n  out.push({ sql: \"INSERT INTO audit_log (client_id, actor_bot, event, target, detail, approval_ref, approved_by) VALUES ($1, 'gateway', 'change_applied', $2, $3, $4, $5)\",\n    params: [a.client_id, 'wunderbuild:' + target, `Created ${target} as DRAFT for ${a.job_no}, proposed by ${a.proposed_by}: ${a.summary}`, a.ref, d.approver] });\n  msg = `Approved by ${d.approver}: ${target} created in Wunderbuild as a DRAFT.`;\n} else {\n  out.push({ sql: \"INSERT INTO audit_log (client_id, actor_bot, event, target, detail, approval_ref, approved_by) VALUES ($1, 'gateway', 'proposal_rejected', 'approvals', $2, $3, $4)\",\n    params: [a.client_id, a.summary, a.ref, d.approver] });\n  msg = `Rejected by ${d.approver}. Nothing was changed in Wunderbuild.`;\n}\nconst status = d.decision === 'approve' ? 'approved' : 'rejected';\nout.push({ sql: \"UPDATE approvals SET status = $1, decided_by = $2, decided_at = NOW() WHERE ref = $3 AND status = 'pending'\", params: [status, d.approver, a.ref] });\nout.push({ sql: 'UPDATE tasks SET status = $1, updated_at = NOW() WHERE ref = $2', params: [d.decision === 'approve' ? 'done' : 'rejected', a.task_ref] });\nreturn out.map((o, i) => ({ json: { ...o, ...(i === 0 ? { msg } : {}) } }));\n    \n})());"
+      }
+    },
+    {
+      "id": "f6516b09-c5c8-4bd9-aba6-e2b34ca68641",
+      "position": [
+        960,
+        220
+      ],
+      "name": "Apply the change",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlGW0000001",
+          "name": "BuildHawk demo DB: Approval gateway"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "337ce7ca-9001-4b49-8b35-d10e0d4ee2ec",
+      "position": [
+        1200,
+        220
+      ],
+      "name": "Back to console",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst d = $('Read decision').first().json;\nconst msg = $('Plan the change').first().json.msg;\nconst url = '/webhook/bh/console?client=' + d.client_id + '&msg=' + encodeURIComponent(msg);\nreturn [{ json: { content_type: 'text/html', response_body: page('Saved', `<main class=\"msg\"><p>${esc(msg)}</p><p><a href=\"${url}\">Back to the console</a></p></main>`, '0;url=' + url) } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "18e0bb28-6d8d-471b-9e3e-60b349265223",
+      "position": [
+        1440,
+        220
+      ],
+      "name": "Confirm decision",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "d104ffb0-275c-49d2-b8bc-082abb2d7cf8",
+      "position": [
+        -480,
+        0
+      ],
+      "name": "About the gateway",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Approval gateway\nThe **only** path that writes to Wunderbuild. A person approves or rejects in the console (Teams cards in production). On approval it creates the record as a **DRAFT**, logs who approved it, and closes the bot's task.\n\n**Access:** DB login `bh_gateway`.",
+        "width": 420,
+        "height": 300
+      }
+    }
+  ],
+  "connections": {
+    "Open console": {
+      "main": [
+        [
+          {
+            "node": "Which client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which client": {
+      "main": [
+        [
+          {
+            "node": "Clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clients": {
+      "main": [
+        [
+          {
+            "node": "Approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approvals": {
+      "main": [
+        [
+          {
+            "node": "Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tasks": {
+      "main": [
+        [
+          {
+            "node": "Wunderbuild records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wunderbuild records": {
+      "main": [
+        [
+          {
+            "node": "Email drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email drafts": {
+      "main": [
+        [
+          {
+            "node": "Change log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change log": {
+      "main": [
+        [
+          {
+            "node": "Render console",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render console": {
+      "main": [
+        [
+          {
+            "node": "Show console",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision": {
+      "main": [
+        [
+          {
+            "node": "Read decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read decision": {
+      "main": [
+        [
+          {
+            "node": "Load approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load approval": {
+      "main": [
+        [
+          {
+            "node": "Plan the change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan the change": {
+      "main": [
+        [
+          {
+            "node": "Apply the change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply the change": {
+      "main": [
+        [
+          {
+            "node": "Back to console",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back to console": {
+      "main": [
+        [
+          {
+            "node": "Confirm decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "09a109a0-1109-46ec-bae9-d0d6ea08b959",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Australia/Sydney",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}

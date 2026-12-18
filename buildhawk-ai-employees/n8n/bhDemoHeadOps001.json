@@ -1,0 +1,441 @@
+{
+  "id": "bhDemoHeadOps001",
+  "name": "BuildHawk Demo: Head of Operations bot",
+  "nodes": [
+    {
+      "id": "42f3388d-bbd5-4efe-a817-d552379aa70e",
+      "position": [
+        0,
+        0
+      ],
+      "name": "Every weekday 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "dd11c87b-c4bd-4451-96f9-8c8781803cd1",
+      "position": [
+        240,
+        0
+      ],
+      "name": "All clients",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlOPS000001",
+          "name": "BuildHawk demo DB: Head of Ops bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM clients ORDER BY id",
+        "options": {
+          "queryReplacement": "={{ [  ] }}"
+        }
+      }
+    },
+    {
+      "id": "55894d47-9547-4bf3-9811-63be02ca2f56",
+      "position": [
+        480,
+        0
+      ],
+      "name": "Run report for each client",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": false,
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:5690/webhook/bh/ops/report?client={{ $json.id }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "e3c71b37-818d-4fb6-aab9-29d4212d742c",
+      "position": [
+        0,
+        220
+      ],
+      "name": "Report request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "d8a920c2-abb2-4a77-80cd-5aa08ee40483",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "bh/ops/report",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "bdd7a554-dff5-4311-8144-baa99dbe6ef3",
+      "position": [
+        240,
+        220
+      ],
+      "name": "Which client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { client_id: parseInt($in.query?.client, 10) || 1, msg: String($in.query?.msg || '').slice(0, 200) } }];"
+      }
+    },
+    {
+      "id": "5d9a3376-ebf4-408b-acb0-eebcc30aa4cd",
+      "position": [
+        480,
+        220
+      ],
+      "name": "Client",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlOPS000001",
+          "name": "BuildHawk demo DB: Head of Ops bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, name, owner_email FROM clients WHERE id = $1",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "80c0b677-5ca8-46e7-9f55-ef4e3d7301a6",
+      "position": [
+        720,
+        220
+      ],
+      "name": "Open and recent work",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlOPS000001",
+          "name": "BuildHawk demo DB: Head of Ops bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.ref, t.job_id, t.from_bot, t.to_bot, t.type, t.summary, t.status, j.job_no,\n  TIMESTAMPDIFF(HOUR, t.updated_at, NOW()) AS idle_hours\nFROM tasks t LEFT JOIN jobs j ON j.id = t.job_id\nWHERE t.client_id = $1 AND t.type <> 'chase'\n  AND (t.status IN ('open', 'waiting_approval') OR t.updated_at >= NOW() - INTERVAL 24 HOUR)\nORDER BY t.updated_at",
+        "options": {
+          "queryReplacement": "={{ [ $('Which client').first().json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "e0d2be99-67f3-4b90-84e1-85adc3108e5c",
+      "position": [
+        960,
+        220
+      ],
+      "name": "Ask Finance bot for alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:5690/webhook/bh/finance/overview?client={{ $('Which client').first().json.client_id }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "094d6c4d-e1ef-4c96-bbe5-cd93d857c6cb",
+      "position": [
+        1200,
+        220
+      ],
+      "name": "Brief the AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { client_id } = $('Which client').first().json;\nconst client = rows('Client')[0] || { name: 'Unknown', owner_email: '' };\nconst work = rows('Open and recent work').map((t) => ({ ...t, idle_hours: Number(t.idle_hours) }));\nconst done = work.filter((t) => t.status === 'done');\nconst waiting = work.filter((t) => t.status === 'waiting_approval' && t.idle_hours < 48);\nconst open = work.filter((t) => t.status === 'open' && t.idle_hours < 48);\nconst stalled = work.filter((t) => ['open', 'waiting_approval'].includes(t.status) && t.idle_hours >= 48);\nconst alerts = $('Ask Finance bot for alerts').first().json.alerts || [];\nconst line = (t) => `- ${t.ref} ${t.job_no || ''} ${t.summary} (${t.from_bot} -> ${t.to_bot}, idle ${t.idle_hours}h)`;\nconst facts = `Client: ${client.name}\\nDate: ${new Date().toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney', weekday: 'long', day: 'numeric', month: 'long' })}\nDONE (last 24h):\\n${done.map(line).join('\\n') || '- none'}\nWAITING FOR APPROVAL:\\n${waiting.map(line).join('\\n') || '- none'}\nIN PROGRESS:\\n${open.map(line).join('\\n') || '- none'}\nSTALLED (no movement 48h+):\\n${stalled.map(line).join('\\n') || '- none'}\nFINANCE ALERTS:\\n${alerts.map((a) => '- ' + a).join('\\n') || '- none'}`;\nconst llm = {\n  model: MODEL, max_tokens: 900,\n  system: 'You are the Head of Operations bot for an Australian residential builder. Write the owner\\'s daily report as a short plain-text email body. Sections: Done, Waiting for your approval, Stalled (and what you have chased), Finance alerts, Today\\'s focus (max 3 bullets). Use only the facts given, keep refs like APR-/TSK- so they can be found, and only use refs that appear in the facts: never make up a ref, including for follow-up tasks (just say \"follow-up task created\"). Be exact about what happened: \"Budget check\" tasks are Finance checks, not POs raised. \"Chased\" means you created an internal follow-up task for the bot or person responsible; you never contact suppliers, clients or anyone outside, so never say or imply you did. Keep each line short. No greeting fluff, sign off as \"Head of Operations bot\".',\n  messages: [{ role: 'user', content: facts }],\n};\nreturn [{ json: { client_id, client, facts, stalled, llm } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "d122ef6a-7a4e-42f1-b2a0-33303fcd0922",
+      "position": [
+        1440,
+        220
+      ],
+      "name": "AI: write report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": {
+          "id": "LkEtBbaBiOvvL5mO",
+          "name": "OpenAI"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.llm.model, reasoning_effort: 'low', max_completion_tokens: 4000 + $json.llm.max_tokens, messages: [{ role: 'system', content: $json.llm.system }].concat($json.llm.messages) }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "269238a2-808e-4816-876c-2ba4ec803424",
+      "position": [
+        1680,
+        220
+      ],
+      "name": "File report and chase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { client_id, client, facts, stalled } = $('Brief the AI').first().json;\nconst report = claudeText($in) || facts + '\\n\\n(Report written without AI: the model was unavailable.)\\nHead of Operations bot';\nconst date = new Date().toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' });\nconst out = [\n  { sql: \"INSERT INTO email_drafts (client_id, from_bot, to_addr, subject, body) VALUES ($1, 'head_of_ops', $2, $3, $4)\",\n    params: [client_id, client.owner_email, `Daily operations report ${date}: ${client.name}`, report] },\n  { sql: \"INSERT INTO audit_log (client_id, actor_bot, event, target, detail) VALUES ($1, 'head_of_ops', 'daily_report', 'email:draft', $2)\",\n    params: [client_id, `Report drafted to ${client.owner_email}; ${stalled.length} stalled item(s)`] },\n];\n// Chase whoever owns each stalled item, at most once a day.\nfor (const t of stalled) {\n  const chaseRef = newRef('TSK');\n  out.push({ sql: `INSERT INTO tasks (ref, client_id, job_id, from_bot, to_bot, type, summary, payload, status)\nSELECT $1, $2, $3, 'head_of_ops', $4, 'chase', $5, JSON_OBJECT('chases', $6), 'open' FROM DUAL\nWHERE NOT EXISTS (SELECT 1 FROM tasks WHERE client_id = $7 AND type = 'chase' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.chases')) = $8 AND created_at >= NOW() - INTERVAL 24 HOUR)`,\n    params: [chaseRef, client_id, t.job_id, t.to_bot, `Chase: ${t.ref} stalled ${t.idle_hours}h: ${t.summary}`.slice(0, 250), t.ref, client_id, t.ref] });\n  out.push({ sql: \"INSERT INTO audit_log (client_id, actor_bot, event, target, detail) SELECT $1, 'head_of_ops', 'chase_sent', $2, $3 FROM DUAL WHERE EXISTS (SELECT 1 FROM tasks WHERE ref = $4)\",\n    params: [client_id, 'task:' + t.ref, `Chased ${t.to_bot}: idle ${t.idle_hours}h (${chaseRef})`, chaseRef] });\n}\nreturn out.map((o, i) => ({ json: { ...o, ...(i === 0 ? { report } : {}) } }));\n    \n})());"
+      }
+    },
+    {
+      "id": "126e7e44-49b3-402c-8f48-8e33e3fbdb49",
+      "position": [
+        1920,
+        220
+      ],
+      "name": "Save report",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlOPS000001",
+          "name": "BuildHawk demo DB: Head of Ops bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "2f4edc58-fc95-4456-86f6-01b0e45f96db",
+      "position": [
+        2160,
+        220
+      ],
+      "name": "Show report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { client_id, client } = $('Brief the AI').first().json;\nconst report = $('File report and chase').first().json.report;\nreturn [{ json: { content_type: 'text/html', response_body: page('Daily report', `<main class=\"msg wide\"><div class=\"eyebrow\">Head of Operations bot · saved as an email draft to ${esc(client.owner_email)}</div><h1>Daily report: ${esc(client.name)}</h1><pre class=\"report\">${esc(report)}</pre><p><a href=\"/webhook/bh/console?client=${client_id}\">Back to the console</a></p></main>`) } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "192a7840-16d8-4469-a816-e65f968492be",
+      "position": [
+        2400,
+        220
+      ],
+      "name": "Send report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "6d1c6f74-6384-4144-8009-5ddc8137763d",
+      "position": [
+        -480,
+        0
+      ],
+      "name": "About this bot",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Head of Operations bot\nThe lead bot. Every weekday at 7am it reviews each client separately: done, waiting for approval, stalled (48h+ without movement). It asks the **Finance bot** for overrun alerts, chases the owner of anything stalled (once a day) and saves the report as an **email draft**.\n\n**Access:** DB login `bh_ops`. It can read tasks and approvals but cannot change Wunderbuild or approve anything.",
+        "width": 420,
+        "height": 300
+      }
+    }
+  ],
+  "connections": {
+    "Every weekday 7am": {
+      "main": [
+        [
+          {
+            "node": "All clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All clients": {
+      "main": [
+        [
+          {
+            "node": "Run report for each client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report request": {
+      "main": [
+        [
+          {
+            "node": "Which client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which client": {
+      "main": [
+        [
+          {
+            "node": "Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client": {
+      "main": [
+        [
+          {
+            "node": "Open and recent work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open and recent work": {
+      "main": [
+        [
+          {
+            "node": "Ask Finance bot for alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Finance bot for alerts": {
+      "main": [
+        [
+          {
+            "node": "Brief the AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief the AI": {
+      "main": [
+        [
+          {
+            "node": "AI: write report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: write report": {
+      "main": [
+        [
+          {
+            "node": "File report and chase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File report and chase": {
+      "main": [
+        [
+          {
+            "node": "Save report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save report": {
+      "main": [
+        [
+          {
+            "node": "Show report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show report": {
+      "main": [
+        [
+          {
+            "node": "Send report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "df148220-41a9-4079-8dc8-0130d780fe3b",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Australia/Sydney",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}

@@ -1,0 +1,383 @@
+{
+  "id": "bhDemoXeroRead01",
+  "name": "BuildHawk Demo: Xero connector (read-only)",
+  "nodes": [
+    {
+      "id": "25aa2167-0b3a-47a3-acb9-b30e70c0e4c9",
+      "position": [
+        0,
+        0
+      ],
+      "name": "Bills request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "7a2164d1-1911-45ad-976c-f9227a16c79b",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "bh/xero/bills",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "014614f6-d643-4595-8232-967c7201922c",
+      "position": [
+        240,
+        0
+      ],
+      "name": "Which client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { client_id: parseInt($in.query?.client, 10) || 0, view: $in.query?.view === 'html' ? 'html' : 'json' } }];"
+      }
+    },
+    {
+      "id": "0f463f73-9d17-4d89-9ada-bbbe3a3aed76",
+      "position": [
+        480,
+        0
+      ],
+      "name": "Client's Xero org",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlFIN000001",
+          "name": "BuildHawk demo DB: Finance bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT name, xero_org_name FROM clients WHERE id = $1",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "a780e2c8-2379-4922-a8b6-d3ec7aeb29ff",
+      "position": [
+        720,
+        0
+      ],
+      "name": "Xero: connected orgs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "bhXeroOAuth00001",
+          "name": "Xero (read-only bills)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.xero.com/connections",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "7097d18a-4530-41b3-9a2e-e74ea0f1d6a9",
+      "position": [
+        960,
+        0
+      ],
+      "name": "Pick this client's org",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst { client_id } = $('Which client').first().json;\nconst wanted = rows(\"Client's Xero org\")[0]?.xero_org_name;\nconst conns = $input.all().map((i) => i.json).filter((c) => c.tenantId);\n// A client only ever sees the Xero org recorded against it; no match means no Xero access.\nconst org = wanted ? conns.find((c) => String(c.tenantName).startsWith(wanted)) : null;\nconst reason = !wanted ? 'This client has no Xero organisation linked.'\n  : !conns.length ? 'Xero is not connected yet (finish the credential in n8n).'\n    : !org ? `No connected Xero organisation named \"${wanted}\".` : '';\nreturn [{ json: { client_id, tenant_id: org?.tenantId || '', org: org?.tenantName || '', reason } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "d18a5bc1-6685-47a0-a1f7-a566cc753c54",
+      "position": [
+        1200,
+        0
+      ],
+      "name": "Has its own Xero org?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0f8cb53e-b68c-4b47-a85e-5796ab03e837",
+              "leftValue": "={{ $json.tenant_id !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3f58e546-b423-4602-aefd-e5f79866fd4b",
+      "position": [
+        1440,
+        0
+      ],
+      "name": "Xero: approved bills",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "bhXeroOAuth00001",
+          "name": "Xero (read-only bills)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "where",
+              "value": "Type==\"ACCPAY\""
+            },
+            {
+              "name": "Statuses",
+              "value": "AUTHORISED,PAID"
+            },
+            {
+              "name": "page",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "xero-tenant-id",
+              "value": "={{ $json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "38742b3c-55c7-495f-88b4-711d5b3e4b45",
+      "position": [
+        1680,
+        0
+      ],
+      "name": "Bills by job and cost code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nconst xeroReply = (r) => {\n  const w = $('Which client').first().json;\n  if (w.view !== 'html') return [{ json: { content_type: 'application/json', response_body: JSON.stringify(r) } }];\n  const client = rows(\"Client's Xero org\")[0]?.name || 'Client ' + w.client_id;\n  const back = '/webhook/bh/console?client=' + w.client_id;\n  const body = r.source === 'xero'\n    ? '<p class=\"muted\">Live from Xero organisation <b>' + esc(r.org) + '</b>. Approved bills only; this connection can only read bills.</p>'\n      + '<div class=\"scroll\"><table><thead><tr><th>Reference</th><th>Job</th><th>Cost code</th><th>Supplier</th><th>Amount (ex GST)</th></tr></thead><tbody>'\n      + r.bills.map((b) => '<tr><td><code>' + esc(b.reference) + '</code></td><td>' + esc(b.job_no) + '</td><td>' + esc(b.cost_code) + '</td><td>' + esc(b.supplier) + '</td><td class=\"num\">' + money(b.amount) + '</td></tr>').join('')\n      + '</tbody></table></div><p class=\"muted\">Total: ' + money(r.bills.reduce((s, b) => s + b.amount, 0)) + ' across ' + r.bills.length + ' bills.</p>'\n    : '<p class=\"flag\">No Xero access: ' + esc(r.reason) + '</p><p class=\"muted\">The bots fall back to sample data for this client. They cannot see any other client\\'s Xero organisation.</p>';\n  return [{ json: { content_type: 'text/html', response_body: page('Xero bills', '<main class=\"msg wide\"><div class=\"eyebrow\">Xero connector · read-only</div><h1>Xero bills: ' + esc(client) + '</h1>' + body + '<p><a href=\"' + back + '\">Back to the console</a></p></main>') } }];\n};\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst pick = $(\"Pick this client's org\").first().json;\nif (!Array.isArray($in.Invoices)) {\n  return xeroReply({ source: 'mock', reason: 'Xero call failed: ' + String($in.error?.message || 'no data').slice(0, 200) });\n}\n// Bills are matched to jobs by their reference, e.g. \"J-101/1200\" = job J-101, cost code 1200.\n// On bills, the \"Reference\" shown in Xero's screen is stored as InvoiceNumber.\nconst bills = $in.Invoices.map((inv) => {\n  const ref = inv.Reference || inv.InvoiceNumber || '';\n  const m = String(ref).match(/^\\s*([A-Z]+-\\d+)\\s*\\/\\s*(\\d{3,5})/i);\n  return m && { job_no: m[1].toUpperCase(), cost_code: m[2], supplier: inv.Contact?.Name || '', amount: Number(inv.SubTotal) || 0, reference: ref };\n}).filter(Boolean);\nreturn xeroReply({ source: 'xero', org: pick.org, bills });\n    \n})());"
+      }
+    },
+    {
+      "id": "2f6911dc-c28e-4ac2-a216-6efb31d523b7",
+      "position": [
+        1920,
+        0
+      ],
+      "name": "Send bills",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "d96542ea-5b14-467d-8286-0e2f2dbb1d74",
+      "position": [
+        1440,
+        220
+      ],
+      "name": "No Xero for this client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nconst xeroReply = (r) => {\n  const w = $('Which client').first().json;\n  if (w.view !== 'html') return [{ json: { content_type: 'application/json', response_body: JSON.stringify(r) } }];\n  const client = rows(\"Client's Xero org\")[0]?.name || 'Client ' + w.client_id;\n  const back = '/webhook/bh/console?client=' + w.client_id;\n  const body = r.source === 'xero'\n    ? '<p class=\"muted\">Live from Xero organisation <b>' + esc(r.org) + '</b>. Approved bills only; this connection can only read bills.</p>'\n      + '<div class=\"scroll\"><table><thead><tr><th>Reference</th><th>Job</th><th>Cost code</th><th>Supplier</th><th>Amount (ex GST)</th></tr></thead><tbody>'\n      + r.bills.map((b) => '<tr><td><code>' + esc(b.reference) + '</code></td><td>' + esc(b.job_no) + '</td><td>' + esc(b.cost_code) + '</td><td>' + esc(b.supplier) + '</td><td class=\"num\">' + money(b.amount) + '</td></tr>').join('')\n      + '</tbody></table></div><p class=\"muted\">Total: ' + money(r.bills.reduce((s, b) => s + b.amount, 0)) + ' across ' + r.bills.length + ' bills.</p>'\n    : '<p class=\"flag\">No Xero access: ' + esc(r.reason) + '</p><p class=\"muted\">The bots fall back to sample data for this client. They cannot see any other client\\'s Xero organisation.</p>';\n  return [{ json: { content_type: 'text/html', response_body: page('Xero bills', '<main class=\"msg wide\"><div class=\"eyebrow\">Xero connector · read-only</div><h1>Xero bills: ' + esc(client) + '</h1>' + body + '<p><a href=\"' + back + '\">Back to the console</a></p></main>') } }];\n};\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nreturn xeroReply({ source: 'mock', reason: $in.reason });\n})());"
+      }
+    },
+    {
+      "id": "c4634909-1537-452d-8ccc-bc252f6cde0f",
+      "position": [
+        -480,
+        0
+      ],
+      "name": "About the connector",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Xero connector (read-only)\nThe only way any bot reaches Xero. It makes exactly two calls: list connected organisations, and read **approved bills** (`Type==\"ACCPAY\"`).\n\n**Access:** the Xero app only has the `accounting.invoices.read` scope, so Xero itself refuses bank transactions, payments and any write. Each client only sees the Xero organisation recorded against it.",
+        "width": 420,
+        "height": 300
+      }
+    }
+  ],
+  "connections": {
+    "Bills request": {
+      "main": [
+        [
+          {
+            "node": "Which client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which client": {
+      "main": [
+        [
+          {
+            "node": "Client's Xero org",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client's Xero org": {
+      "main": [
+        [
+          {
+            "node": "Xero: connected orgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xero: connected orgs": {
+      "main": [
+        [
+          {
+            "node": "Pick this client's org",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick this client's org": {
+      "main": [
+        [
+          {
+            "node": "Has its own Xero org?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has its own Xero org?": {
+      "main": [
+        [
+          {
+            "node": "Xero: approved bills",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Xero for this client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xero: approved bills": {
+      "main": [
+        [
+          {
+            "node": "Bills by job and cost code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bills by job and cost code": {
+      "main": [
+        [
+          {
+            "node": "Send bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Xero for this client": {
+      "main": [
+        [
+          {
+            "node": "Send bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "7111bd34-fdae-486c-8a0f-019131fb694e",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Australia/Sydney",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}

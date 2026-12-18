@@ -1,0 +1,546 @@
+{
+  "id": "bhDemoFinance001",
+  "name": "BuildHawk Demo: Finance bot",
+  "nodes": [
+    {
+      "id": "726a5547-dee3-4867-b0fd-3eb508a9ccff",
+      "position": [
+        0,
+        0
+      ],
+      "name": "Budget check request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "c0bdf233-3daa-4f79-81a0-fc198c7484c6",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bh/finance/check",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "f3a5f690-707b-4334-abcc-ca14001909c9",
+      "position": [
+        240,
+        0
+      ],
+      "name": "Read request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nconst b = $in.body || {};\nconst r = {\n  client_id: parseInt(b.client_id, 10), job_id: parseInt(b.job_id, 10), type: String(b.type || 'po'),\n  cost_code: String(b.cost_code || ''), amount: Number(b.amount) || 0,\n  request_ref: String(b.request_ref || ''), summary: String(b.summary || '').slice(0, 250),\n};\nif (!r.client_id || !r.job_id) throw new Error('client_id and job_id are required');\nreturn [{ json: r }];\n    "
+      }
+    },
+    {
+      "id": "9eb484e9-34cd-4e31-a8ae-8fd641ee58e5",
+      "position": [
+        480,
+        0
+      ],
+      "name": "Budget position",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlFIN000001",
+          "name": "BuildHawk demo DB: Finance bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT j.job_no, j.name AS job_name, j.contract_value,\n  (SELECT COUNT(*) FROM budget_lines WHERE client_id = $1 AND job_id = $2 AND cost_code = $3) AS has_budget_line,\n  (SELECT COALESCE(SUM(budget_amount), 0) FROM budget_lines WHERE client_id = $4 AND job_id = $5 AND cost_code = $6) AS budget,\n  (SELECT COALESCE(SUM(amount), 0) FROM wb_purchase_orders WHERE client_id = $7 AND job_id = $8 AND cost_code = $9 AND status <> 'cancelled') AS committed,\n  (SELECT COALESCE(SUM(JSON_EXTRACT(payload, '$.amount')), 0) FROM approvals WHERE client_id = $10 AND job_id = $11 AND action_type = 'create_po' AND status = 'pending' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.cost_code')) = $12) AS pending,\n  (SELECT COALESCE(SUM(amount), 0) FROM xero_bills WHERE client_id = $13 AND job_id = $14 AND cost_code = $15) AS actual,\n  (SELECT COALESCE(SUM(amount), 0) FROM wb_variations WHERE client_id = $16 AND job_id = $17 AND status = 'client_approved') AS approved_variations,\n  (SELECT COALESCE(SUM(amount), 0) FROM wb_progress_claims WHERE client_id = $18 AND job_id = $19 AND status <> 'draft') AS claimed_to_date,\n  (SELECT GROUP_CONCAT(body SEPARATOR ' ') FROM sops WHERE client_id = $20 AND bot = 'finance') AS sop\nFROM jobs j WHERE j.client_id = $21 AND j.id = $22",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id, $json.job_id, $json.cost_code, $json.client_id, $json.job_id, $json.cost_code, $json.client_id, $json.job_id, $json.cost_code, $json.client_id, $json.job_id, $json.cost_code, $json.client_id, $json.job_id, $json.cost_code, $json.client_id, $json.job_id, $json.client_id, $json.job_id, $json.client_id, $json.client_id, $json.job_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "9953a07d-3e8b-47c2-813b-b8b33fb8ddd4",
+      "position": [
+        720,
+        0
+      ],
+      "name": "Ask Xero connector",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:5690/webhook/bh/xero/bills?client={{ $('Read request').first().json.client_id }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "172e22e1-ad05-4c60-80f2-6150b5db63f5",
+      "position": [
+        960,
+        0
+      ],
+      "name": "Assess budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst req = $('Read request').first().json;\nconst p = rows('Budget position')[0];\nconst xero = $('Ask Xero connector').first().json;\nlet a;\nif (!p) {\n  a = { ok: false, over: false, message: 'Job not found for this client. No figures released.' };\n} else if (req.type === 'po') {\n  // Actual cost comes from the client's own Xero org when connected, else the mock table.\n  const live = xero.source === 'xero';\n  const actual = live\n    ? xero.bills.filter((b) => b.job_no === p.job_no && b.cost_code === req.cost_code).reduce((s, b) => s + b.amount, 0)\n    : Number(p.actual);\n  const actual_source = live ? `Xero: ${xero.org}` : 'mock Xero table';\n  // POs still waiting for approval count too, so a duplicate request can't slip under budget.\n  const budget = Number(p.budget), committed = Number(p.committed), pending = Number(p.pending);\n  const remaining = budget - Math.max(committed, actual) - pending;\n  const over = !Number(p.has_budget_line) || req.amount > remaining;\n  a = {\n    ok: true, kind: 'po', budget, committed, actual, actual_source, pending, remaining, amount: req.amount, over,\n    overrun: over ? Math.max(0, req.amount - remaining) : 0, no_budget_line: !Number(p.has_budget_line),\n    message: !Number(p.has_budget_line)\n      ? `No budget line for cost code ${req.cost_code} on ${p.job_no}.`\n      : `${p.job_no} code ${req.cost_code}: budget ${money(budget)}, committed ${money(committed)}, actual ${money(actual)} (${actual_source})${pending ? `, already waiting for approval ${money(pending)}` : ''}, remaining ${money(remaining)}. This PO ${money(req.amount)} ${over ? 'goes OVER by ' + money(req.amount - remaining) : 'fits, leaving ' + money(remaining - req.amount)}.`,\n  };\n} else if (req.type === 'variation') {\n  const revised = Number(p.contract_value) + Number(p.approved_variations);\n  a = {\n    ok: true, kind: 'variation', over: false, contract_value: revised, amount: req.amount,\n    message: `${p.job_no}: contract incl. approved variations ${money(revised)}. This variation would take it to ${money(revised + req.amount)} if the client approves.`,\n  };\n} else {\n  const revised = Number(p.contract_value) + Number(p.approved_variations);\n  const after = Number(p.claimed_to_date) + req.amount;\n  a = {\n    ok: true, kind: 'claim', over: after > revised, claimed_to_date: Number(p.claimed_to_date), amount: req.amount,\n    message: `${p.job_no}: claimed ${money(p.claimed_to_date)} of ${money(revised)}. After this claim: ${money(after)} (${Math.round((after / revised) * 100)}%).${after > revised ? ' CLAIMS WOULD EXCEED CONTRACT.' : ''}`,\n  };\n}\nconst llm = {\n  model: MODEL, max_tokens: 300,\n  system: 'You are the Finance bot for an Australian residential builder. Follow the SOP. Write one or two short, plain sentences for the contract administrator explaining the budget position. Use only the numbers given. No greetings.\\nSOP:\\n' + (p?.sop || ''),\n  messages: [{ role: 'user', content: `Request: ${req.summary}\\nFigures: ${a.message}` }],\n};\nreturn [{ json: { assessment: a, llm } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "54cc428f-88be-4c90-bef3-21f5f35bc35b",
+      "position": [
+        1200,
+        0
+      ],
+      "name": "AI: explain position",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": {
+          "id": "LkEtBbaBiOvvL5mO",
+          "name": "OpenAI"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.llm.model, reasoning_effort: 'low', max_completion_tokens: 4000 + $json.llm.max_tokens, messages: [{ role: 'system', content: $json.llm.system }].concat($json.llm.messages) }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "8ba22ed1-164b-4ebd-bfad-a7fe01727227",
+      "position": [
+        1440,
+        0
+      ],
+      "name": "Record check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst req = $('Read request').first().json;\nconst { assessment } = $('Assess budget').first().json;\n// The AI only rephrases the figures. If its sentence leaves out the checked remaining\n// amount or the overrun/leftover, show the calculated text instead, so a slip by the AI\n// can never put a wrong number in front of the approver.\nconst ai = claudeText($in);\nconst mustShow = assessment.kind === 'po' && !assessment.no_budget_line\n  ? [money(assessment.remaining), money(assessment.over ? assessment.amount - assessment.remaining : assessment.remaining - assessment.amount)]\n  : [];\nconst note = ai && mustShow.every((m) => ai.includes(m)) ? ai : assessment.message;\nconst result = { ...assessment, note, check_ref: newRef('TSK') };\nconst payload = JSON.stringify({ request_ref: req.request_ref, ...result });\n// A factual label, so reports never read a budget check as a PO being raised.\nconst job = rows('Budget position')[0]?.job_no || 'job ' + req.job_id;\nconst verdict = !assessment.ok ? 'no figures (not this client)' : assessment.over ? 'OVER BUDGET' : 'within budget';\nconst checkLabel = `Budget check for ${job}${req.cost_code ? ' code ' + req.cost_code : ''}: ${{ po: 'PO', variation: 'variation', claim: 'claim' }[req.type] || req.type} ${money(req.amount)}, ${verdict}`;\nreturn [\n  { json: { result, sql: `INSERT INTO tasks (ref, client_id, job_id, from_bot, to_bot, type, summary, payload, status, updated_at)\nVALUES ($1, $2, $3, 'contract_admin', 'finance', 'budget_check', $4, $5, 'done', NOW())`,\n    params: [result.check_ref, req.client_id, req.job_id, checkLabel.slice(0, 250), payload] } },\n  { json: { sql: `INSERT INTO audit_log (client_id, actor_bot, event, target, detail) VALUES ($1, 'finance', 'budget_check', $2, $3)`,\n    params: [req.client_id, assessment.actual_source?.startsWith('Xero') ? 'xero:bills (read only, live)' : 'xero:bills (mock)', result.message] } },\n];\n    \n})());"
+      }
+    },
+    {
+      "id": "786c3337-ada5-44e1-a729-a3e4907a2f37",
+      "position": [
+        1200,
+        220
+      ],
+      "name": "Log check",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlFIN000001",
+          "name": "BuildHawk demo DB: Finance bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "88949568-4f31-48d1-ad05-3b6d381c4f69",
+      "position": [
+        1440,
+        220
+      ],
+      "name": "Reply with result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { response_body: JSON.stringify($('Record check').first().json.result), content_type: 'application/json' } }];"
+      }
+    },
+    {
+      "id": "92d7fb4d-9a56-4bd8-a8d7-f8c6d9aefbcc",
+      "position": [
+        1680,
+        220
+      ],
+      "name": "Send result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f0ed72ff-3754-40f4-94ff-dcc4a11ea9ef",
+      "position": [
+        0,
+        440
+      ],
+      "name": "Overview request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "80cfc5d2-3f90-4129-b760-3e6d5c7162d5",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "bh/finance/overview",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "6e1efffa-5da5-447c-ad6e-ff459c9afc73",
+      "position": [
+        240,
+        440
+      ],
+      "name": "Read client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { client_id: parseInt($in.query?.client, 10) || 1 } }];"
+      }
+    },
+    {
+      "id": "2f802cd3-740a-49e9-a7c4-f85c8bd5b7d9",
+      "position": [
+        480,
+        440
+      ],
+      "name": "Budget vs actual",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlFIN000001",
+          "name": "BuildHawk demo DB: Finance bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT j.job_no, j.name AS job_name, b.cost_code, b.description, b.budget_amount AS budget,\n  COALESCE((SELECT SUM(amount) FROM wb_purchase_orders p WHERE p.client_id = b.client_id AND p.job_id = b.job_id AND p.cost_code = b.cost_code AND p.status <> 'cancelled'), 0) AS committed,\n  COALESCE((SELECT SUM(amount) FROM xero_bills x WHERE x.client_id = b.client_id AND x.job_id = b.job_id AND x.cost_code = b.cost_code), 0) AS actual\nFROM budget_lines b JOIN jobs j ON j.id = b.job_id AND j.client_id = b.client_id\nWHERE b.client_id = $1 ORDER BY j.job_no, b.cost_code",
+        "options": {
+          "queryReplacement": "={{ [ $json.client_id ] }}"
+        }
+      }
+    },
+    {
+      "id": "3d22c558-feae-4ffa-b55d-e58e2c1e64bf",
+      "position": [
+        720,
+        440
+      ],
+      "name": "Ask Xero connector (overview)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:5690/webhook/bh/xero/bills?client={{ $('Read client').first().json.client_id }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c8624f18-662d-4a4e-b9e1-32b02522e45b",
+      "position": [
+        960,
+        440
+      ],
+      "name": "Find overruns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "\nconst MODEL = \"gpt-5-mini\";\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);\nconst money = (n) => '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 });\nconst newRef = (p) => p + '-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).slice(2, 4).toUpperCase();\nconst rows = (name) => $(name).all().map((i) => i.json).filter((r) => Object.keys(r).length);\nconst claudeText = (j) => (j && Array.isArray(j.content) ? j.content.map((c) => c.text || '').join('').trim()\n  : j && Array.isArray(j.choices) ? String(j.choices[0]?.message?.content || '').trim() : '');\nconst asJson = (t) => { try { return JSON.parse(String(t).replace(/^```(json)?/m, '').replace(/```\\s*$/m, '').trim()); } catch { return null; } };\nconst page = (title, body, refresh) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">' + (refresh ? '<meta http-equiv=\"refresh\" content=\"' + refresh + '\">' : '') + '<title>' + esc(title) + '</title><style>' + CSS + '</style></head><body>' + body + '</body></html>';\nconst CSS = \":root{--bg:#f6f5f2;--card:#fff;--ink:#1d2329;--muted:#6b7480;--line:#e4e2dc;--accent:#d9661f;--accent-ink:#fff;--ok:#2f7d4f;--warn:#b4421c;--warn-bg:#fdece4;--chip:#efede8}\\n@media (prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e8e6e1;--muted:#98a0a8;--line:#2e343a;--accent:#f08a45;--accent-ink:#15181b;--ok:#6cc08f;--warn:#ff9c75;--warn-bg:#3a2219;--chip:#2a2f34}}\\n*{box-sizing:border-box}\\nbody{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif}\\nheader{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;padding:20px 24px;border-bottom:1px solid var(--line);background:var(--card)}\\nh1{margin:0;font-size:22px}h2{margin:0 0 10px;font-size:16px}h3{margin:16px 0 6px;font-size:13px}\\n.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:600}\\nnav{display:flex;gap:6px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:999px;background:var(--chip);color:var(--ink);text-decoration:none}nav a.on{background:var(--accent);color:var(--accent-ink)}\\nmain{max-width:1200px;margin:0 auto;padding:16px}\\n.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}\\n.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid2 .card{margin:0}\\n.scroll{overflow-x:auto}\\ntable{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\nth{font-size:12px;color:var(--muted);font-weight:600}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\\ncode{font:12px ui-monospace,Consolas,monospace}\\n.muted{color:var(--muted)}\\n.flag{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px}\\n.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);white-space:nowrap}\\n.pill.approved,.pill.done,.pill.issued,.pill.paid,.pill.client_approved{color:var(--ok)}\\n.pill.rejected,.pill.stalled{background:var(--warn-bg);color:var(--warn);font-weight:600}\\n.pill.draft,.pill.waiting_approval,.pill.pending{color:var(--accent)}\\n.bot{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;background:var(--chip);text-transform:capitalize;white-space:nowrap}\\n.bot-contract_admin{color:#2f6fb3}.bot-finance{color:var(--ok)}.bot-head_of_ops{color:#8a4fc2}.bot-gateway,.bot-human{color:var(--accent)}\\ntextarea,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}\\n.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}\\nbutton,.btn{padding:8px 14px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\\nbutton.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}\\n.chip{background:var(--chip);color:var(--ink);font-weight:400;font-size:12px;padding:4px 10px;margin:8px 6px 0 0}\\n.decide{display:flex;gap:6px;flex-wrap:wrap}.decide input{width:130px}\\n.rules{margin:0;padding-left:18px}\\n.banner{max-width:1200px;margin:12px auto 0;padding:10px 16px;border-radius:8px;background:var(--chip);border-left:4px solid var(--accent)}\\ndetails{border-bottom:1px solid var(--line);padding:8px 0}summary{cursor:pointer}\\npre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace}\\n.msg{max-width:720px;margin:40px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:24px}.msg.wide{max-width:900px}\\na{color:var(--accent)}\\n\";\n\nconst encodeWrites = (items) => items.map((it) => {\n  const j = it.json || it;\n  if (!j.sql || !Array.isArray(j.params)) return it;\n  const sql = j.sql.replace(/\\s*\\n\\s*/g, ' ').replace(/\\$(\\d+)/g, (m) => '(CONVERT(FROM_BASE64(' + m + ') USING utf8mb4) COLLATE utf8mb4_unicode_ci)');\n  const params = j.params.map((v) => (v === null || v === undefined ? null : Buffer.from(String(v), 'utf8').toString('base64')));\n  return { json: { ...j, sql, params } };\n});\n\nreturn encodeWrites((() => {\nconst $in = $input.first().json;\nconst client_id = $('Read client').first().json.client_id;\nconst xero = $('Ask Xero connector (overview)').first().json;\nconst live = xero.source === 'xero';\nconst xeroActual = (l) => xero.bills.filter((b) => b.job_no === l.job_no && b.cost_code === l.cost_code).reduce((s, b) => s + b.amount, 0);\nconst lines = rows('Budget vs actual').map((r) => ({ ...r, budget: Number(r.budget), committed: Number(r.committed), actual: live ? xeroActual(r) : Number(r.actual) }));\nconst alerts = lines\n  .filter((l) => l.actual > l.budget || l.committed > l.budget)\n  .map((l) => `${l.job_no} ${l.cost_code} ${l.description}: ${l.actual > l.budget ? 'actual ' + money(l.actual) : 'committed ' + money(l.committed)} vs budget ${money(l.budget)} (over by ${money(Math.max(l.actual, l.committed) - l.budget)})`);\nconst actual_source = live ? `Xero: ${xero.org}` : 'mock Xero table';\nconst result = { client_id, actual_source, lines, alerts };\nreturn [{ json: { result, sql: `INSERT INTO audit_log (client_id, actor_bot, event, target, detail) VALUES ($1, 'finance', 'budget_review', $2, $3)`,\n  params: [client_id, live ? 'xero:bills (read only, live)' : 'xero:bills (mock)', (alerts.length ? `${alerts.length} overrun alert(s): ` + alerts.join('; ') : 'No overruns') + ` [actuals: ${actual_source}]`] } }];\n    \n})());"
+      }
+    },
+    {
+      "id": "afd7f79e-2c50-4032-91ad-b99e1844dc0d",
+      "position": [
+        1200,
+        440
+      ],
+      "name": "Log review",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "credentials": {
+        "mySql": {
+          "id": "bhMySqlFIN000001",
+          "name": "BuildHawk demo DB: Finance bot"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}",
+          "queryBatching": "transaction"
+        }
+      }
+    },
+    {
+      "id": "eda92f63-b863-4c6d-bd7d-fa2bcc802d0a",
+      "position": [
+        1440,
+        440
+      ],
+      "name": "Reply with overview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const $in = $input.first().json;\nreturn [{ json: { response_body: JSON.stringify($('Find overruns').first().json.result), content_type: 'application/json' } }];"
+      }
+    },
+    {
+      "id": "008a3ff6-9d12-44b2-a8bb-6af7a329f60a",
+      "position": [
+        1680,
+        440
+      ],
+      "name": "Send overview",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.response_body }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.content_type }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "b3c0c6b1-9227-471f-b5eb-a9c8d5df2371",
+      "position": [
+        -480,
+        0
+      ],
+      "name": "About this bot",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Finance bot\nChecks the budget before every PO, compares budget with actual cost per job and alerts on overruns.\n\n**Access:** its own DB login `bh_finance`, read-only on Xero bills, **no grant at all** on bank transactions. It cannot write to Wunderbuild.",
+        "width": 420,
+        "height": 300
+      }
+    }
+  ],
+  "connections": {
+    "Budget check request": {
+      "main": [
+        [
+          {
+            "node": "Read request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read request": {
+      "main": [
+        [
+          {
+            "node": "Budget position",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget position": {
+      "main": [
+        [
+          {
+            "node": "Ask Xero connector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Xero connector": {
+      "main": [
+        [
+          {
+            "node": "Assess budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess budget": {
+      "main": [
+        [
+          {
+            "node": "AI: explain position",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: explain position": {
+      "main": [
+        [
+          {
+            "node": "Record check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record check": {
+      "main": [
+        [
+          {
+            "node": "Log check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log check": {
+      "main": [
+        [
+          {
+            "node": "Reply with result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply with result": {
+      "main": [
+        [
+          {
+            "node": "Send result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Overview request": {
+      "main": [
+        [
+          {
+            "node": "Read client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read client": {
+      "main": [
+        [
+          {
+            "node": "Budget vs actual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget vs actual": {
+      "main": [
+        [
+          {
+            "node": "Ask Xero connector (overview)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Xero connector (overview)": {
+      "main": [
+        [
+          {
+            "node": "Find overruns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find overruns": {
+      "main": [
+        [
+          {
+            "node": "Log review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log review": {
+      "main": [
+        [
+          {
+            "node": "Reply with overview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply with overview": {
+      "main": [
+        [
+          {
+            "node": "Send overview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "versionId": "d0caad0c-075e-4e2f-b5a1-e6c616315d99",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Australia/Sydney",
+    "saveManualExecutions": true
+  },
+  "tags": []
+}
